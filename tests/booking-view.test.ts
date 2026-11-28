@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   detectTimeZone, slotView, groupByWeek, timeZoneOptions, hostNote,
-  googleCalendarUrl, outlookCalendarUrl, checkoutNotice,
+  googleCalendarUrl, outlookCalendarUrl, checkoutNotice, slotsShownProps, bookFailReason,
 } from '../src/lib/bookingView';
 
 const H = 3600000;
@@ -123,5 +123,28 @@ describe('checkoutNotice', () => {
     expect(checkoutNotice('')).toBeNull();
     expect(checkoutNotice('?checkout=success')).toBeNull();
     expect(checkoutNotice('?%E0%A4%A&&=')).toBeNull();
+  });
+});
+
+describe('slotsShownProps', () => {
+  const D7 = 7 * 24 * H;
+  it('empty list', () => {
+    expect(slotsShownProps([], NOW)).toEqual({ count: 0, next7: 0 });
+  });
+  it('excludes a slot exactly at +7 days and past slots', () => {
+    const s = [{ startMs: NOW - 1 }, { startMs: NOW }, { startMs: NOW + D7 - 1 }, { startMs: NOW + D7 }];
+    expect(slotsShownProps(s, NOW)).toEqual({ count: 4, next7: 2 });
+  });
+});
+
+describe('bookFailReason', () => {
+  it('maps each status', () => {
+    expect(bookFailReason(409, 'already_booked')).toBe('already_booked');
+    expect(bookFailReason(409, 'slot_taken')).toBe('slot_unavailable');
+    expect(bookFailReason(409)).toBe('slot_unavailable');
+    expect(bookFailReason(429)).toBe('rate');
+    expect(bookFailReason(400, 'bad')).toBe('invalid');
+    expect(bookFailReason(500)).toBe('down');
+    expect(bookFailReason(0)).toBe('down');
   });
 });

@@ -5,11 +5,13 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { BILKO_CONTACT_EMAIL } from '../../shared/bilko-profile.js';
 import { BOOKING_PAGE_LEFT_HTML, BOOKING_PAGE_TITLE } from '../../shared/booking-page.js';
 import {
+  bookFailReason,
   checkoutNotice,
   detectTimeZone,
   groupByWeek,
   hostNote,
   slotView,
+  slotsShownProps,
   timeZoneOptions,
 } from '../lib/bookingView.js';
 import { DetailsStep, DoneStep, Notice, type Booked, type Msg } from './BookingSteps.js';
@@ -64,8 +66,12 @@ export function BookingPage() {
       .then((d: { slots?: Slot[]; taken?: Slot[] }) => {
         setOpen(d.slots ?? []);
         setTaken(d.taken ?? []);
+        trackFlow('hire', 'slots-shown', slotsShownProps(d.slots ?? [], Date.now()));
       })
-      .catch(() => setLoadError(true));
+      .catch(() => {
+        trackFlow('hire', 'slots-failed');
+        setLoadError(true);
+      });
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -121,21 +127,18 @@ export function BookingPage() {
           email: email.trim(),
         });
         setStep(2);
-      } else if (res.status === 409 && data.error === 'already_booked') {
-        setMsg('already_booked');
-      } else if (res.status === 409) {
-        setMsg('slot_unavailable');
-        setPickedMs(null);
-        setStep(0);
-        load();
-      } else if (res.status === 429) {
-        setMsg('rate');
-      } else if (res.status === 400) {
-        setMsg('invalid');
       } else {
-        setMsg('down');
+        const reason = bookFailReason(res.status, data.error);
+        trackFlow('hire', 'book-failed', { status: res.status, reason });
+        setMsg(reason);
+        if (reason === 'slot_unavailable') {
+          setPickedMs(null);
+          setStep(0);
+          load();
+        }
       }
     } catch {
+      trackFlow('hire', 'book-failed', { status: 0, reason: 'down' });
       setMsg('down');
     }
     setBusy(false);
@@ -280,6 +283,7 @@ export function BookingPage() {
                     if (!picked) return;
                     trackFlow('hire', 'continue');
                     if (rescheduling) { void reschedule(); return; }
+                    trackFlow('hire', 'form-open');
                     setMsg(null);
                     setStep(1);
                   }}

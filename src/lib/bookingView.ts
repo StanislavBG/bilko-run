@@ -228,3 +228,21 @@ export function checkoutNotice(search: string): string | null {
   }
   return null;
 }
+
+const WEEK_MS = 7 * 24 * 3600000;
+
+/** Props for hire.slots-shown: how many open times loaded, and how many fall in the next 7 days. */
+export function slotsShownProps(slots: { startMs: number }[], nowMs: number): { count: number; next7: number } {
+  const next7 = slots.filter((s) => s.startMs >= nowMs && s.startMs < nowMs + WEEK_MS).length;
+  return { count: slots.length, next7 };
+}
+
+export type BookFailReason = 'already_booked' | 'slot_unavailable' | 'rate' | 'invalid' | 'down';
+
+/** Map a non-201 /free-hour result (status 0 = network error) to the notice shown. */
+export function bookFailReason(status: number, error?: string): BookFailReason {
+  if (status === 409) return error === 'already_booked' ? 'already_booked' : 'slot_unavailable';
+  if (status === 429) return 'rate';
+  if (status === 400) return 'invalid';
+  return 'down';
+}

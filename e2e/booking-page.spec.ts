@@ -419,3 +419,51 @@ test.describe('checkout notice', () => {
     expect((await contentBottoms(page)).card).toBeLessThanOrEqual(720);
   });
 });
+
+type Ev = { name: string; props: Record<string, unknown> };
+async function captureTelemetry(page: Page): Promise<Ev[]> {
+  const events: Ev[] = [];
+  await page.route('**/api/telemetry/event', (r) => {
+    try {
+      const b = JSON.parse(r.request().postData() ?? '{}') as { batch?: Ev[] };
+      for (const e of b.batch ?? []) events.push(e);
+    } catch { /* ignore */ }
+    return r.fulfill({ status: 204 });
+  });
+  return events;
+}
+const named = (events: Ev[], name: string) => events.filter((e) => e.name === name);
+
+test.describe('hire step telemetry', () => {
+  test('slots-shown carries the slot count', async ({ page }) => {
+    const ev = await captureTelemetry(page);
+    await mock(page);
+    await page.goto('/book');
+    await expect(page.locator('button.bk-slot').first()).toBeVisible();
+    await expect.poll(() => named(ev, 'hire.slots-shown').length).toBeGreaterThan(0);
+    expect(named(ev, 'hire.slots-shown')[0].props).toMatchObject({ count: slots.slots.length, next7: slots.slots.length });
+  });
+
+  test('slots-failed on a 500', async ({ page }) => {
+    const ev = await captureTelemetry(page);
+    await mock(page, { error: 'x' }, 500);
+    await page.goto('/book');
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+    await expect.poll(() => named(ev, 'hire.slots-failed').length).toBeGreaterThan(0);
+  });
+
+  test('form-open after Continue', async ({ page }) => {
+    const ev = await captureTelemetry(page);
+    await toDetails(page);
+    await expect.poll(() => named(ev, 'hire.form-open').length).toBe(1);
+  });
+
+  test('book-failed with already_booked on a 409', async ({ page }) => {
+    const ev = await captureTelemetry(page);
+    await page.route('**/api/services/human-for-hire/free-hour', (r) => r.fulfill({ status: 409, json: { error: 'already_booked' } }));
+    await toDetails(page);
+    await page.getByRole('button', { name: 'Book my free hour' }).click();
+    await expect.poll(() => named(ev, 'hire.book-failed').length).toBe(1);
+    expect(named(ev, 'hire.book-failed')[0].props).toMatchObject({ status: 409, reason: 'already_booked' });
+  });
+});

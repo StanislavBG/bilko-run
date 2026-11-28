@@ -172,3 +172,49 @@ describe('free hour routes', () => {
     expect((await post({ token }, cancel)).statusCode).toBe(404);
   });
 });
+
+describe('POST /api/services/human-for-hire/time-request', () => {
+  const URL = '/api/services/human-for-hire/time-request';
+  const count = async () => {
+    const { dbGet } = await import('../server/db.js');
+    return Number(((await dbGet('SELECT COUNT(*) AS n FROM free_hour_time_requests')) as any).n);
+  };
+
+  it('stores a valid request and sends no mail', async () => {
+    const res = await post({ email: 'tr@example.com', when: 'Mon 9 AM PT' }, URL, '10.9.0.1', { cookie: 'bilko_internal=1' });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toEqual({ ok: true });
+    expect(res.headers['cache-control']).toBe('private, no-store');
+    expect(res.body).not.toContain('tr@example.com');
+    const { dbGet } = await import('../server/db.js');
+    const row: any = await dbGet('SELECT * FROM free_hour_time_requests WHERE email = ?', 'tr@example.com');
+    expect(row.when_text).toBe('Mon 9 AM PT');
+    expect(row.topic).toBe('');
+    expect(row.is_internal).toBe(1);
+    expect(sendMailMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid bodies and stores nothing', async () => {
+    const before = await count();
+    const bad: unknown[] = [
+      { email: 42, when: 'x' },
+      { email: 'a@example.com', when: '   ' },
+      { email: 'a@example.com', when: 'x'.repeat(501) },
+      { email: 'a@example.com', when: 'x', website: 'spam' },
+    ];
+    for (const b of bad) expect((await post(b, URL, '10.9.0.2')).statusCode).toBe(400);
+    const nul = await app.inject({ method: 'POST', url: URL, payload: 'null', headers: { 'content-type': 'application/json' }, remoteAddress: '10.9.0.2' });
+    expect(nul.statusCode).toBe(400);
+    expect(nul.json()).toEqual({ error: 'invalid' });
+    expect(await count()).toBe(before);
+  });
+
+  it('rate-limits only valid requests', async () => {
+    const ip = '10.9.0.3';
+    for (let i = 0; i < 5; i++) expect((await post({ email: 'bad', when: 'x' }, URL, ip)).statusCode).toBe(400);
+    for (let i = 0; i < 3; i++) expect((await post({ email: `r${i}@example.com`, when: 'any evening' }, URL, ip)).statusCode).toBe(201);
+    const res = await post({ email: 'r4@example.com', when: 'any evening' }, URL, ip);
+    expect(res.statusCode).toBe(429);
+    expect(res.json()).toEqual({ error: 'rate_limited' });
+  });
+});

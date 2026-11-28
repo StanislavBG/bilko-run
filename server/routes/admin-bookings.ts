@@ -45,6 +45,10 @@ export function registerAdminBookingRoutes(app: FastifyInstance): void {
       PAID_HOUR_SLUG, sinceMs, ...owners,
     );
 
+    const requests = await dbAll<{ id: number; email: string; when_text: string; topic: string; is_internal: number; created_at: number }>(
+      'SELECT id, email, when_text, topic, is_internal, created_at FROM free_hour_time_requests WHERE created_at >= ? ORDER BY created_at DESC LIMIT 100',
+      sinceMs,
+    );
     const bookings = await listBookings({ pageSlug: PAGE_SLUG, fromMs: Date.now() });
     return {
       days,
@@ -56,6 +60,14 @@ export function registerAdminBookingRoutes(app: FastifyInstance): void {
         createdAt: Number(o.created_at),
       })),
       mailer_configured: mailerConfigured(),
+      time_requests: requests.map((r) => ({
+        id: Number(r.id),
+        email: r.email,
+        when: r.when_text,
+        topic: r.topic,
+        internal: Number(r.is_internal) === 1,
+        createdAt: Number(r.created_at),
+      })),
       upcoming: bookings.map((b) => {
         const intake = b.intake as { topic?: unknown; tags?: unknown } | null;
         const note = typeof intake?.topic === 'string' ? intake.topic : '';

@@ -115,6 +115,32 @@ export function registerFreeHourRoutes(app: FastifyInstance): void {
     return reply.status(201).send({ booking: { startMs, endMs: slot.endMs }, emailed, ics, cancelToken: token });
   });
 
+  app.post(`/api/services/${PAGE}/time-request`, { bodyLimit: 4096 }, async (req, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    const b = req.body;
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return reply.status(400).send({ error: 'invalid' });
+    const r = b as Record<string, unknown>;
+    const email = typeof r.email === 'string' ? r.email.trim() : '';
+    const when = typeof r.when === 'string' ? r.when.trim() : '';
+    const topic = r.topic === undefined || r.topic === null ? '' : r.topic;
+    if (
+      !email || email.length > 254 || !EMAIL_RE.test(email) ||
+      when.length < 1 || when.length > 500 ||
+      typeof topic !== 'string' || topic.length > 2000 ||
+      (r.website !== undefined && r.website !== '')
+    ) {
+      return reply.status(400).send({ error: 'invalid' });
+    }
+    if (!rateOk(`time-request:${req.ip}`, 3, 3_600_000)) return reply.status(429).send({ error: 'rate_limited' });
+    // Stored only; Self's booking_notify job mails it from GET /api/admin/bookings.
+    const { visitorId, sessionId } = readSessionIds(req.headers.cookie);
+    await dbRun(
+      'INSERT INTO free_hour_time_requests (email, when_text, topic, session_id, visitor_id, is_internal, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      email, when, topic.trim(), sessionId, visitorId, internalFlag(req), Date.now(),
+    );
+    return reply.status(201).send({ ok: true });
+  });
+
   app.post(`/api/services/${PAGE}/free-hour/cancel`, { bodyLimit: 1024 }, async (req, reply) => {
     reply.header('Cache-Control', 'private, no-store');
     if (!rateOk(`free-hour-cancel:${req.ip}`, 10, 60_000)) return reply.status(429).send({ error: 'rate_limited' });

@@ -705,6 +705,17 @@ export const MIGRATIONS = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_service_bookings_session ON service_bookings(checkout_session_id)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_service_bookings_free_hour_email ON service_bookings(email) WHERE slug = 'free-hour'`,
+  // Free-hour time requests (POST /api/services/human-for-hire/time-request); read by GET /api/admin/bookings.
+  `CREATE TABLE IF NOT EXISTS free_hour_time_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email       TEXT NOT NULL,
+    when_text   TEXT NOT NULL,
+    topic       TEXT NOT NULL,
+    session_id  TEXT,
+    visitor_id  TEXT,
+    is_internal INTEGER NOT NULL DEFAULT 0,
+    created_at  INTEGER NOT NULL
+  )`,
   // Prepaid Bilko Credits wallet, in US cents (server/services/wallet.ts).
   `CREATE TABLE IF NOT EXISTS wallet_balances (
     email         TEXT PRIMARY KEY,

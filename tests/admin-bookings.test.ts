@@ -46,7 +46,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   adminOk.value = true;
   delete process.env.BILKO_INBOX;
-  for (const t of ['funnel_events', 'web_product_orders', 'service_bookings']) await dbRun(`DELETE FROM ${t}`);
+  for (const t of ['funnel_events', 'web_product_orders', 'service_bookings', 'free_hour_time_requests']) await dbRun(`DELETE FROM ${t}`);
 });
 
 describe('GET /api/admin/bookings', () => {
@@ -59,7 +59,7 @@ describe('GET /api/admin/bookings', () => {
     expect((await get('?days=9999')).json().days).toBe(365);
     expect((await get('?days=30')).json().days).toBe(30);
     expect(Object.keys((await get()).json()).sort()).toEqual(
-      ['days', 'free_hours_booked', 'mailer_configured', 'paid_hours', 'paid_orders', 'upcoming'],
+      ['days', 'free_hours_booked', 'mailer_configured', 'paid_hours', 'paid_orders', 'time_requests', 'upcoming'],
     );
   });
 
@@ -120,5 +120,22 @@ describe('GET /api/admin/bookings', () => {
     const upcoming = (await get()).json().upcoming;
     expect(upcoming.map((u: any) => [u.id, u.icsSequence])).toEqual([[rows[0].id, 0], [rows[1].id, 2]]);
     expect(rows.map((r) => r.checkout_session_id)).toEqual(['tok-a', 'tok-b']);
+  });
+});
+
+describe('GET /api/admin/bookings time_requests', () => {
+  it('lists requests in the window, newest first, with a boolean internal', async () => {
+    const now = Date.now();
+    const ins = (email: string, internal: number, created: number) => dbRun(
+      'INSERT INTO free_hour_time_requests (email, when_text, topic, is_internal, created_at) VALUES (?, ?, ?, ?, ?)',
+      email, 'weekday mornings', 'agents', internal, created);
+    await ins('ext@x.com', 0, now - 2 * DAY);
+    await ins('int@x.com', 1, now - DAY);
+    await ins('old@x.com', 0, now - 20 * DAY);
+    const list = (await get('?days=7')).json().time_requests;
+    expect(list.map((r: any) => r.email)).toEqual(['int@x.com', 'ext@x.com']);
+    expect(list[0].internal).toBe(true);
+    expect(list[1]).toMatchObject({ email: 'ext@x.com', when: 'weekday mornings', topic: 'agents', internal: false, createdAt: now - 2 * DAY });
+    expect(typeof list[1].id).toBe('number');
   });
 });

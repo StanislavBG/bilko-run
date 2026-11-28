@@ -467,3 +467,68 @@ test.describe('hire step telemetry', () => {
     expect(named(ev, 'hire.book-failed')[0].props).toMatchObject({ status: 409, reason: 'already_booked' });
   });
 });
+
+test.describe('ask for another time', () => {
+  const ASK = 'None of these times work? Ask for another time';
+  const URL_TR = '**/api/services/human-for-hire/time-request';
+
+  async function openAsk(page: Page) {
+    await mock(page);
+    await page.goto('/book');
+    await expect(page.locator('button.bk-slot').first()).toBeVisible();
+    await page.getByRole('button', { name: ASK }).click();
+    await page.getByLabel('Email').fill('me@example.com');
+    await page.getByLabel('When works for you?').fill('Mornings next week');
+  }
+
+  test('the button opens the form from the slot list', async ({ page }) => {
+    await mock(page);
+    await page.goto('/book');
+    await expect(page.locator('.bk-step-foot').getByRole('button', { name: ASK })).toBeVisible();
+    await page.getByRole('button', { name: ASK }).click();
+    await expect(page.getByLabel('When works for you?')).toBeVisible();
+    await expect(page.getByLabel('What are you working on?')).toBeVisible();
+    const send = page.getByRole('button', { name: 'Send' });
+    await expect(send).toBeDisabled();
+    await page.getByLabel('Email').fill('nope');
+    await page.getByLabel('When works for you?').fill('Mornings');
+    await expect(send).toBeDisabled();
+    await page.getByLabel('Email').fill('me@example.com');
+    await expect(send).toBeEnabled();
+    await expect(page.locator('.bk-card')).not.toContainText(/price|\$/i);
+    await page.getByRole('button', { name: 'Back to times' }).click();
+    await expect(page.getByRole('heading', { name: 'Pick a time' })).toBeVisible();
+  });
+
+  test('201 shows thanks and sends ask-time-sent', async ({ page }) => {
+    const ev = await captureTelemetry(page);
+    let body: Record<string, unknown> = {};
+    await page.route(URL_TR, (r) => { body = r.request().postDataJSON(); return r.fulfill({ status: 201, json: { ok: true } }); });
+    await openAsk(page);
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(page.getByRole('status')).toContainText('Thanks — Bilko will email you to set a time.');
+    expect(body).toMatchObject({ email: 'me@example.com', when: 'Mornings next week', website: '' });
+    await expect.poll(() => named(ev, 'hire.ask-time-sent').length).toBe(1);
+    expect(named(ev, 'hire.ask-time-open').length).toBe(1);
+  });
+
+  for (const [status, text] of [[400, 'Check your email address'], [429, 'Too many tries'], [0, "isn't working right now"]] as const) {
+    test(`failure ${status} shows a notice`, async ({ page }) => {
+      const ev = await captureTelemetry(page);
+      await page.route(URL_TR, (r) => (status === 0 ? r.abort() : r.fulfill({ status, json: { error: status === 400 ? 'invalid' : 'rate_limited' } })));
+      await openAsk(page);
+      await page.getByRole('button', { name: 'Send' }).click();
+      await expect(page.locator('.bk-card [role="alert"]')).toContainText(text);
+      await expect.poll(() => named(ev, 'hire.ask-time-failed').length).toBe(1);
+      expect(named(ev, 'hire.ask-time-failed')[0].props).toMatchObject({ status });
+    });
+  }
+
+  test('empty slots keep the sentence and show the button', async ({ page }) => {
+    await mock(page, { slots: [], taken: [] });
+    await page.goto('/book');
+    await expect(page.getByText('No open times right now. Write to')).toBeVisible();
+    await page.getByRole('button', { name: ASK }).click();
+    await expect(page.getByLabel('When works for you?')).toBeVisible();
+  });
+});

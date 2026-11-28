@@ -14,7 +14,7 @@ import {
   slotsShownProps,
   timeZoneOptions,
 } from '../lib/bookingView.js';
-import { DetailsStep, DoneStep, Notice, type Booked, type Msg } from './BookingSteps.js';
+import { AskTimeStep, DetailsStep, DoneStep, Notice, type Booked, type Msg } from './BookingSteps.js';
 
 interface Slot { startMs: number; endMs: number }
 interface SlotItem extends Slot { taken: boolean }
@@ -57,6 +57,9 @@ export function BookingPage() {
   const [msg, setMsg] = useState<Msg | null>(null);
   const [booked, setBooked] = useState<Booked | null>(null);
   const [rescheduling, setRescheduling] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [when, setWhen] = useState('');
+  const [sent, setSent] = useState(false);
 
   const load = useCallback(() => {
     setOpen(null);
@@ -176,6 +179,35 @@ export function BookingPage() {
     setBusy(false);
   }
 
+  function openAsk() {
+    trackFlow('hire', 'ask-time-open');
+    setMsg(null);
+    setSent(false);
+    setAsking(true);
+  }
+
+  async function askTime() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { res } = await post('/time-request', {
+        email: email.trim(), when: when.trim(), topic: topic.trim(), website,
+      });
+      if (res.status === 201) {
+        trackFlow('hire', 'ask-time-sent');
+        setSent(true);
+      } else {
+        const reason: Msg = res.status === 400 ? 'invalid' : res.status === 429 ? 'rate' : 'down';
+        trackFlow('hire', 'ask-time-failed', { status: res.status, reason });
+        setMsg(reason);
+      }
+    } catch {
+      trackFlow('hire', 'ask-time-failed', { status: 0, reason: 'down' });
+      setMsg('down');
+    }
+    setBusy(false);
+  }
+
   async function cancel() {
     if (!booked) return;
     setBusy(true);
@@ -191,6 +223,12 @@ export function BookingPage() {
     load();
   }
 
+  const askBtn = (
+    <button type="button" className="bk-link" style={{ padding: 0 }} onClick={openAsk}>
+      None of these times work? Ask for another time
+    </button>
+  );
+
   const mail = (
     <a href={`mailto:${BILKO_CONTACT_EMAIL}`}>{BILKO_CONTACT_EMAIL}</a>
   );
@@ -203,7 +241,23 @@ export function BookingPage() {
         <div className="bk-card">
           <Stepper active={step} />
           {step === 0 && notice && <p className="bk-status" role="status">{notice}</p>}
-          {step === 0 ? (
+          {step === 0 && asking ? (
+            <AskTimeStep
+              email={email}
+              setEmail={setEmail}
+              when={when}
+              setWhen={setWhen}
+              topic={topic}
+              setTopic={setTopic}
+              website={website}
+              setWebsite={setWebsite}
+              busy={busy}
+              msg={msg}
+              sent={sent}
+              onSubmit={() => void askTime()}
+              onBack={() => { setMsg(null); setAsking(false); }}
+            />
+          ) : step === 0 ? (
             <>
               <div className="bk-body">
               <div className="bk-head">
@@ -226,7 +280,12 @@ export function BookingPage() {
                   </div>
                 )}
                 {!open && !loadError && <p style={{ margin: 0 }}>Loading open times…</p>}
-                {open && open.length === 0 && <p style={{ margin: 0 }}>No open times right now. Write to {mail} and we'll find one.</p>}
+                {open && open.length === 0 && (
+                  <>
+                    <p style={{ margin: '0 0 10px' }}>No open times right now. Write to {mail} and we'll find one.</p>
+                    {askBtn}
+                  </>
+                )}
                 {open && open.length > 0 && groups.map((g) => (
                   <div key={g.label} className="bk-group">
                     <div className="bk-group-label">{g.label}</div>
@@ -267,14 +326,17 @@ export function BookingPage() {
               </div>
 
               <div className="bk-step-foot">
-                {pv ? (
-                  <div className="bk-pick">
-                    <span className="bk-pick-date">{pv.dateLong}</span>
-                    <span className="bk-pick-time">{`${pv.time} – ${pv.timeEnd} ${pv.tzAbbr} · Video call`}</span>
-                  </div>
-                ) : (
-                  <div className="bk-pick-none">Choose a time to continue</div>
-                )}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {pv ? (
+                    <div className="bk-pick">
+                      <span className="bk-pick-date">{pv.dateLong}</span>
+                      <span className="bk-pick-time">{`${pv.time} – ${pv.timeEnd} ${pv.tzAbbr} · Video call`}</span>
+                    </div>
+                  ) : (
+                    <div className="bk-pick-none">Choose a time to continue</div>
+                  )}
+                  {open && open.length > 0 && askBtn}
+                </div>
                 <button
                   type="button"
                   className="bk-cta bk-cta-sm"

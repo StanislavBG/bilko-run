@@ -180,3 +180,89 @@ export function DoneStep({ booked, pv, busy, onReschedule, onCancel }: DoneProps
     </div>
   );
 }
+
+interface AskTimeProps {
+  email: string;
+  setEmail: (v: string) => void;
+  when: string;
+  setWhen: (v: string) => void;
+  topic: string;
+  setTopic: (v: string) => void;
+  website: string;
+  setWebsite: (v: string) => void;
+  busy: boolean;
+  msg: Msg | null;
+  sent: boolean;
+  onSubmit: () => void;
+  onBack: () => void;
+}
+
+export function AskTimeStep(p: AskTimeProps) {
+  const ok = EMAIL_RE.test(p.email.trim()) && p.when.trim() !== '' && !p.busy;
+  return (
+    <form
+      className="bk-body bk-details"
+      noValidate
+      onSubmit={(e) => { e.preventDefault(); if (ok && !p.sent) p.onSubmit(); }}
+    >
+      <h2>Ask for another time</h2>
+      {p.sent ? (
+        <p className="bk-status" role="status">Thanks — Bilko will email you to set a time.</p>
+      ) : (
+        <>
+          <div className="bk-field">
+            <div className="bk-label-row"><label htmlFor="bk-ask-email">Email</label></div>
+            <input
+              id="bk-ask-email"
+              className="bk-input"
+              type="email"
+              name="email"
+              autoComplete="email"
+              placeholder="you@company.com"
+              value={p.email}
+              onChange={(e) => p.setEmail(e.target.value)}
+            />
+          </div>
+          <div className="bk-field">
+            <div className="bk-label-row"><label htmlFor="bk-ask-when">When works for you?</label></div>
+            <textarea
+              id="bk-ask-when"
+              className="bk-textarea"
+              name="when"
+              maxLength={500}
+              placeholder="Days, times and your time zone."
+              value={p.when}
+              onChange={(e) => p.setWhen(e.target.value)}
+            />
+          </div>
+          <div className="bk-field">
+            <div className="bk-label-row">
+              <label htmlFor="bk-ask-topic">What are you working on?</label>
+              <span className="bk-hint">Optional</span>
+            </div>
+            <textarea
+              id="bk-ask-topic"
+              className="bk-textarea"
+              name="topic"
+              maxLength={2000}
+              placeholder="A sentence or two is plenty."
+              value={p.topic}
+              onChange={(e) => p.setTopic(e.target.value)}
+            />
+          </div>
+          <label aria-hidden="true" style={{ position: 'absolute', left: -9999, width: 1, height: 1, overflow: 'hidden' }}>
+            <span>website</span>
+            <input type="text" name="website" tabIndex={-1} autoComplete="off" value={p.website} onChange={(e) => p.setWebsite(e.target.value)} />
+          </label>
+          <div className="bk-cta-block">
+            <button type="submit" className="bk-cta" disabled={!ok} style={ok ? { width: '100%' } : { opacity: 0.45, cursor: 'not-allowed', width: '100%' }}>
+              Send
+            </button>
+            <Notice msg={p.msg} />
+          </div>
+        </>
+      )}
+      <button type="button" className="bk-btn-secondary" style={{ marginTop: 16 }} onClick={p.onBack}>Back to times</button>
+    </form>
+  );
+}

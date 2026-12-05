@@ -3,10 +3,8 @@ import * as http from 'node:http';
 import * as dns from 'node:dns';
 import { isIP } from 'node:net';
 import type { LookupAddress, LookupOptions } from 'node:dns';
+import type { RequestOptions } from 'node:https';
 
-// Note: url.hostname wraps IPv6 in brackets (e.g. [::1]); bracketed literals are
-// additionally checked with isPrivateAddress below.
-const BLOCKED_HOSTS = /^(127\.|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|0\.|localhost|169\.254\.|\[::)/i;
 const MAX_FETCH_BYTES = 5 * 1024 * 1024; // 5MB
 const MAX_REDIRECTS = 5;
 const TIMEOUT_MS = 15000;
@@ -58,10 +56,14 @@ export function validatePublicUrl(raw: string): URL {
   if (!['http:', 'https:'].includes(url.protocol)) {
     throw new Error('Only HTTP/HTTPS URLs allowed.');
   }
-  const host = url.hostname;
-  if (BLOCKED_HOSTS.test(host)) throw new SsrfError();
+  const host = url.hostname.toLowerCase();
+  // url.hostname wraps IPv6 literals in brackets (e.g. [::1]).
   const bare = host.replace(/^\[|\]$/g, '');
-  if (isIP(bare) && isPrivateAddress(bare)) throw new SsrfError();
+  if (isIP(bare)) {
+    if (isPrivateAddress(bare)) throw new SsrfError();
+  } else if (host === 'localhost' || host.endsWith('.localhost')) {
+    throw new SsrfError();
+  }
   return url;
 }
 
@@ -88,9 +90,10 @@ function fetchOnce(url: URL): Promise<Hop> {
     const protocol = url.protocol === 'https:' ? https : http;
     let settled = false;
     const fail = (e: Error) => { if (!settled) { settled = true; reject(e); } };
+    const options: RequestOptions = { headers: { 'User-Agent': USER_AGENT }, timeout: TIMEOUT_MS, lookup: safeLookup };
     const req = protocol.get(
       url.toString(),
-      { headers: { 'User-Agent': USER_AGENT }, timeout: TIMEOUT_MS, lookup: safeLookup } as any,
+      options,
       (res) => {
         const status = res.statusCode ?? 0;
         if (status >= 300 && status < 400 && res.headers.location) {
@@ -108,15 +111,15 @@ function fetchOnce(url: URL): Promise<Hop> {
           fail(new Error(`HTTP ${status}`));
           return;
         }
-        let data = '';
+        const chunks: Buffer[] = [];
         let bytes = 0;
         res.on('data', (c: Buffer) => {
           if (settled) return;
           bytes += c.length;
           if (bytes > MAX_FETCH_BYTES) { fail(new Error('Page too large.')); req.destroy(); return; }
-          data += c.toString();
+          chunks.push(c);
         });
-        res.on('end', () => { if (!settled) { settled = true; resolve({ body: data }); } });
+        res.on('end', () => { if (!settled) { settled = true; resolve({ body: Buffer.concat(chunks).toString('utf8') }); } });
         res.on('error', fail);
       },
     );

@@ -58,7 +58,7 @@ import { vi, beforeEach } from 'vitest';
 import { PassThrough } from 'node:stream';
 import { EventEmitter } from 'node:events';
 
-type Route = { status: number; location?: string; body?: string };
+type Route = { status: number; location?: string; body?: string; chunks?: Buffer[] };
 const mocks = vi.hoisted(() => ({
   dnsTable: {} as Record<string, { address: string; family: number }[]>,
   routes: {} as Record<string, any>,
@@ -83,7 +83,8 @@ function fakeGet(url: string, opts: any, cb: any) {
     res.statusCode = route.status;
     res.headers = route.location ? { location: route.location } : {};
     cb(res);
-    res.end(route.body ?? '');
+    if (route.chunks) { for (const c of route.chunks) res.write(c); res.end(); }
+    else res.end(route.body ?? '');
   });
   return req;
 }
@@ -123,6 +124,12 @@ describe('fetchPageBounded (offline)', () => {
     await expect(fetchPageBounded(new URL('https://good.example/'))).rejects.toMatchObject({ code: 'SSRF' });
   });
 
+  it('keeps a multi-byte UTF-8 character split across chunks intact', async () => {
+    const bytes = Buffer.from('caf\u00e9!', 'utf8');
+    mocks.routes['https://good.example/'] = { status: 200, chunks: [bytes.subarray(0, 4), bytes.subarray(4)] };
+    await expect(fetchPageBounded(new URL('https://good.example/'))).resolves.toBe('caf\u00e9!');
+  });
+
   it('rejects a 404 final status', async () => {
     const err = await fetchPageBounded(new URL('https://good.example/missing')).catch(e => e);
     expect(err.message).toMatch(/404/);
@@ -149,5 +156,14 @@ describe('validatePublicUrl hardening', () => {
     for (const u of ['http://[fd00::1]', 'http://[fe80::1]', 'http://[::ffff:10.0.0.1]', 'http://100.64.0.1']) {
       expect(() => validatePublicUrl(u)).toThrow(expect.objectContaining({ code: 'SSRF' }));
     }
+  });
+});
+
+describe('validatePublicUrl SSRF codes', () => {
+  it.each(['http://localhost/', 'http://127.0.0.1/', 'http://10.0.0.1/', 'http://[::1]/', 'http://a.localhost/'])('rejects %s with code SSRF', (u) => {
+    expect(() => validatePublicUrl(u)).toThrow(expect.objectContaining({ code: 'SSRF' }));
+  });
+  it('accepts https://example.com/', () => {
+    expect(validatePublicUrl('https://example.com/').href).toBe('https://example.com/');
   });
 });

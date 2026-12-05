@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../server/services/page-fetch.js', async (orig) => {
   const real = await orig<typeof import('../server/services/page-fetch.js')>();
@@ -27,6 +27,10 @@ beforeEach(() => {
   vi.mocked(fetchPageBounded).mockReset();
   geminiFetch.mockReset();
   vi.stubGlobal('fetch', geminiFetch);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe('roastPage', () => {

@@ -45,7 +45,6 @@ interface Source {
 const EXTRA: Record<string, Source> = {
   'bilko-host': { path: ROOT, subdir: 'mcp-host-server' },
   'host-kit':   { path: ROOT, subdir: 'packages/host-kit' },
-  'bilko-flow': { path: '~/Projects/bilko-flow' },
   'session-manager': { path: '~/Projects/session-manager' },
 };
 

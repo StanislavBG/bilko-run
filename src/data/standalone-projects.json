@@ -250,30 +250,6 @@
     ]
   },
   {
-    "slug": "bilko-flow",
-    "name": "bilko-flow",
-    "tagline": "Deterministic workflows from natural-language goals",
-    "category": "Dev Tool · Library",
-    "status": "live",
-    "year": 2026,
-    "host": {
-      "kind": "external-url",
-      "url": "https://www.npmjs.com/package/bilko-flow",
-      "sourceRepo": "github.com/StanislavBG/bilko-flow",
-      "localPath": "~/Projects/bilko-flow"
-    },
-    "tags": [
-      "TypeScript",
-      "Workflows"
-    ],
-    "listing": {
-      "detail": "Describe a goal in plain language; bilko-flow compiles it into a typed, DAG-validated workflow that runs the same way every time. The engine behind the studio.",
-      "metric": "I1–I7",
-      "metricLabel": "steel frame",
-      "lang": "TypeScript"
-    }
-  },
-  {
     "slug": "game-academy",
     "name": "Bilko Game Academy",
     "tagline": "Alpha: browser game library. Sign in with bilko.run to keep your progress across devices. 2v2 arena games: Pong, Skyline Slam, Tinpot Tanks and Tandem Derby.",

@@ -1,5 +1,5 @@
-export { callGemini } from '@bilkobibitkov/ai-tool-kit';
-import { callGemini } from '@bilkobibitkov/ai-tool-kit';
+export { callGemini } from './ai-tool-kit.js';
+import { callGemini } from './ai-tool-kit.js';
 
 /** Thin wrapper that keeps the askGemini(prompt, opts?) signature for existing server routes. */
 export async function askGemini(prompt: string, opts?: { systemPrompt?: string }): Promise<string> {

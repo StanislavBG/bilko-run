@@ -118,6 +118,34 @@ export function sessionCookie(cookieHeader: string | undefined): string | null {
   return null;
 }
 
+// Link fetchers that send a normal browser UA but never run page script. Their hits
+// are labeled 'search_crawler' (the link-unfurler class), never dropped.
+export const KNOWN_LINK_FETCHER_NETS: ReadonlyArray<{ name: string; start: string; end: string }> = [
+  { name: 'brandwatch', start: '185.25.35.0', end: '185.25.35.127' }, // RIPE BRANDWATCH-HAY
+];
+
+function ipv4ToInt(ip: string): number | null {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  let n = 0;
+  for (const p of parts) {
+    if (!/^\d{1,3}$/.test(p)) return null;
+    const o = Number(p);
+    if (o > 255) return null;
+    n = n * 256 + o;
+  }
+  return n;
+}
+
+export function isKnownLinkFetcherIp(ip: string): boolean {
+  if (typeof ip !== 'string') return false;
+  let v = ip.trim().toLowerCase();
+  if (v.startsWith('::ffff:')) v = v.slice(7);
+  const n = ipv4ToInt(v);
+  if (n === null) return false;
+  return KNOWN_LINK_FETCHER_NETS.some((net) => n >= ipv4ToInt(net.start)! && n <= ipv4ToInt(net.end)!);
+}
+
 export function recordPageHit(input: PageHitInput): void {
   if (buffer.length >= MAX_BUFFER) return;
   const date = dayKey(input.ts);
@@ -125,6 +153,7 @@ export function recordPageHit(input: PageHitInput): void {
   const { device, browser, os } = parseUa(input.ua);
   const visitorId = stableVisitorId(input.ip, input.ua);
   let visitorClass = classifyVisitor(input.ua, { botId: input.botId, mcp: input.mcp });
+  if (visitorClass === 'human' && isKnownLinkFetcherIp(input.ip)) visitorClass = 'search_crawler';
   if (isProbePath(path)) {
     visitorClass = 'script';
     markProbeVisitor(visitorId, input.ts);
@@ -458,6 +487,29 @@ export async function backfillVisitorClass(maxBatches = 200): Promise<number> {
   return total;
 }
 
+// Relabels stored human/unclassified rows from known link-fetcher ranges. Never throws.
+export async function backfillKnownLinkFetchers(): Promise<number> {
+  let total = 0;
+  try {
+    const rows = await dbAll<{ id: number; ip: string | null }>(
+      'SELECT id, ip FROM page_hits WHERE (visitor_class = ? OR visitor_class IS NULL) AND (ip LIKE ? OR ip LIKE ?) ORDER BY id',
+      'human', '185.25.35.%', '::ffff:185.25.35.%');
+    const ids = rows.filter((r) => isKnownLinkFetcherIp(r.ip ?? '')).map((r) => r.id);
+    for (let i = 0; i < ids.length; i += BACKFILL_BATCH) {
+      const chunk = ids.slice(i, i + BACKFILL_BATCH);
+      await dbTransaction(async (tx) => {
+        for (const id of chunk) {
+          await txRun(tx, 'UPDATE page_hits SET visitor_class = ?, is_bot = 1 WHERE id = ?', 'search_crawler', id);
+        }
+      });
+      total += chunk.length;
+    }
+  } catch (e) {
+    console.error('[page-hits] backfillKnownLinkFetchers failed', e);
+  }
+  return total;
+}
+
 export function registerPageHitRecorder(app: FastifyInstance, opts: { flush?: boolean } = {}): void {
   app.addHook('onResponse', async (req, reply) => {
     try {
@@ -506,7 +558,10 @@ export function registerPageHitRecorder(app: FastifyInstance, opts: { flush?: bo
     } catch { /* recording must never break a response */ }
   });
 
-  if (opts.flush !== false) void backfillVisitorClass();
+  if (opts.flush !== false) {
+    void backfillVisitorClass();
+    void backfillKnownLinkFetchers();
+  }
 
   if (opts.flush !== false && !timer) {
     timer = setInterval(() => { void flushPageHits(); }, FLUSH_MS);

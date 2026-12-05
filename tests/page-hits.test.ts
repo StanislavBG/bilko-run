@@ -12,7 +12,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { initDb, dbRun, dbAll } from '../server/db.js';
-import { registerPageHitRecorder, flushPageHits, slugFromPath, stableVisitorId, sessionCookie, recordPageHit, backfillVisitorClass, resetProbeVisitorCache, BURST_HITS, BURST_WINDOW_MS } from '../server/page-hits.js';
+import { registerPageHitRecorder, flushPageHits, slugFromPath, stableVisitorId, sessionCookie, recordPageHit, backfillVisitorClass, backfillKnownLinkFetchers, isKnownLinkFetcherIp, resetProbeVisitorCache, BURST_HITS, BURST_WINDOW_MS } from '../server/page-hits.js';
 
 const app = Fastify({ logger: false });
 registerPageHitRecorder(app, { flush: false });
@@ -440,5 +440,50 @@ describe('burst visitors', () => {
     recordPageHit({ ...CRAWLER, ts: T0 + 20_000, path: '/next' });
     await flushPageHits();
     expect((await hits()).every((x) => x.is_bot === 0)).toBe(true);
+  });
+});
+
+describe('known link fetchers', () => {
+  const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  const base = { ts: Date.UTC(2026, 11, 5, 12), path: '/', status: 200, ua: MAC, referer: 'https://t.co/' };
+
+  it('matches only 185.25.35.0/25', () => {
+    expect(isKnownLinkFetcherIp('185.25.35.0')).toBe(true);
+    expect(isKnownLinkFetcherIp('185.25.35.127')).toBe(true);
+    expect(isKnownLinkFetcherIp('::ffff:185.25.35.66')).toBe(true);
+    expect(isKnownLinkFetcherIp('185.25.35.128')).toBe(false);
+    expect(isKnownLinkFetcherIp('185.25.36.1')).toBe(false);
+    expect(isKnownLinkFetcherIp('')).toBe(false);
+    expect(isKnownLinkFetcherIp('185.25.35')).toBe(false);
+    expect(isKnownLinkFetcherIp('185.25.35.999')).toBe(false);
+    expect(isKnownLinkFetcherIp('not-an-ip')).toBe(false);
+  });
+
+  it('labels a Brandwatch t.co fetch search_crawler, other IPs human', async () => {
+    resetProbeVisitorCache();
+    recordPageHit({ ...base, ip: '185.25.35.66' });
+    recordPageHit({ ...base, ip: '185.25.35.200' });
+    await flushPageHits();
+    const r = await dbAll<{ ip: string; visitor_class: string; is_bot: number }>('SELECT ip, visitor_class, is_bot FROM page_hits ORDER BY id');
+    expect(r).toEqual([
+      { ip: '185.25.35.66', visitor_class: 'search_crawler', is_bot: 1 },
+      { ip: '185.25.35.200', visitor_class: 'human', is_bot: 0 },
+    ]);
+  });
+
+  it('backfill relabels stored human rows once', async () => {
+    const ins = (ip: string, cls: string | null) => dbRun(
+      "INSERT INTO page_hits (ts_ms, date, path, status, visitor_hash, device, browser, os, ua, ip, visitor_class, is_bot) VALUES (1, '2026-01-01', '/', 200, 'h', 'd', 'b', 'o', 'x', ?, ?, 0)", ip, cls);
+    await ins('185.25.35.66', 'human');
+    await ins('185.25.35.200', 'human');
+    await ins('185.25.35.67', 'ai_user_agent');
+    expect(await backfillKnownLinkFetchers()).toBe(1);
+    const r = await dbAll<{ visitor_class: string; is_bot: number }>('SELECT visitor_class, is_bot FROM page_hits ORDER BY id');
+    expect(r).toEqual([
+      { visitor_class: 'search_crawler', is_bot: 1 },
+      { visitor_class: 'human', is_bot: 0 },
+      { visitor_class: 'ai_user_agent', is_bot: 0 },
+    ]);
+    expect(await backfillKnownLinkFetchers()).toBe(0);
   });
 });

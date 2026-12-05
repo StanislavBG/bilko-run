@@ -245,7 +245,7 @@ From your own repo, read your app's numbers with the `bilko-host` MCP report too
 | `api_client` | MCP calls and requests carrying a known bot id |
 | `ai_user_agent` | An AI assistant fetching on behalf of a user (ChatGPT-User, Claude-User, Perplexity-User, ...) |
 | `ai_crawler` | AI training/indexing crawlers (GPTBot, ClaudeBot, CCBot, ...) |
-| `search_crawler` | Search engines and link unfurlers (Googlebot, Bingbot, Slackbot, ...) |
+| `search_crawler` | Search engines and link unfurlers (Googlebot, Bingbot, Slackbot, ...); also hits from known link-fetcher IP ranges (Brandwatch, 185.25.35.0/25) that send a browser UA |
 | `script` | Empty user agent, curl/wget/HTTP libraries, headless browsers, generic bot/spider/crawler |
 | `human` | Everything else (undeclared bots with browser UAs land here) |
 

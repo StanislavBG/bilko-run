@@ -12,7 +12,7 @@ signal-builder did not exist two weeks ago. This week it went from an empty m0 s
 
 ## Nine milestones in two days
 
-The plan: [Burrow](https://github.com/StanislavBG/burrow) gathers raw Reddit, [social-signals-trader](/projects/social-signals-trader/) trades, and signal-builder sits in the middle turning raw posts into structured, trader-facing panels. Each milestone moved one piece of interpretation out of the trader and into the new service:
+The plan: Burrow gathers raw Reddit, [social-signals-trader](/projects/social-signals-trader/) trades, and signal-builder sits in the middle turning raw posts into structured, trader-facing panels. Each milestone moved one piece of interpretation out of the trader and into the new service:
 
 - **m0** — skeleton, `PanelStore`, a `panels.health` stub.
 - **M1** — `aggregates_local` + `post_cache` + eight panel/signal MCP tools.
@@ -53,9 +53,9 @@ Check the import direction before moving code, not after. The audit caught the c
 
 ## See it / build on it
 
-- [signal-builder on GitHub](https://github.com/StanislavBG/signal-builder)
+- signal-builder (private repo)
 - [social-signals-trader](/projects/social-signals-trader/) — its first client, and where the orchestration went back to
-- [Burrow](https://github.com/StanislavBG/burrow) — the raw-posts producer it sits on top of
+- Burrow — the raw-posts producer it sits on top of
 
 ## FAQ
 

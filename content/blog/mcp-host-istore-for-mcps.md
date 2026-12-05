@@ -8,7 +8,7 @@ published_at: "2026-06-03T17:30:00.000Z"
 order: 17
 ---
 
-This week two of my projects — [signal-builder](https://github.com/StanislavBG/signal-builder) and edgar-rag — stopped being internal libraries and became hosted, paid MCP services. The moment that happened, they both needed the same boring things: authentication, billing, per-tenant data isolation, metering, a public registry entry. Building that once per repo is how you end up maintaining three half-baked auth layers. So I built it once. MCP-Host is the result — a single control plane, runtime, and storefront for a whole fleet of MCP servers.
+This week two of my projects — signal-builder and edgar-rag — stopped being internal libraries and became hosted, paid MCP services. The moment that happened, they both needed the same boring things: authentication, billing, per-tenant data isolation, metering, a public registry entry. Building that once per repo is how you end up maintaining three half-baked auth layers. So I built it once. MCP-Host is the result — a single control plane, runtime, and storefront for a whole fleet of MCP servers.
 
 ## One gateway, every provider
 
@@ -49,7 +49,7 @@ I'd have written the Provider Protocol before the first provider, not alongside 
 ## See it / build on it
 
 - [MCP-Host on GitHub](https://github.com/StanislavBG/MCP-Host) — gateway, SDK, CLI, three pilot providers
-- [signal-builder](https://github.com/StanislavBG/signal-builder) — a pilot provider, trading signals
+- signal-builder — a pilot provider, trading signals
 - [How the providers came to exist](/blog/signal-builder-m0-to-m9) — the refactor that turned libraries into services
 
 ## FAQ

@@ -54,7 +54,7 @@ I raised `subs_per_session` to 9 *before* I had the per-sub cost cut fully lande
 
 ## See it run
 
-The coverage feeds the signal engine behind the trade-in-public dashboard — [social-signals-trader](/projects/social-signals-trader/). Burrow itself is [github.com/StanislavBG/burrow](https://github.com/StanislavBG/burrow).
+The coverage feeds the signal engine behind the trade-in-public dashboard — [social-signals-trader](/projects/social-signals-trader/). Burrow itself lives in a private repo.
 
 ## FAQ
 

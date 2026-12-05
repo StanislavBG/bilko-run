@@ -47,7 +47,7 @@ I hardened the public surface in the same week I was still reshaping it — PRDs
 
 ## See the stack run
 
-The public face of all this is the trade-in-public dashboard — Alpaca account vs SPY, the live trade log, and the Reddit-signal provenance behind each position: [social-signals-trader](/projects/social-signals-trader/). The signal engine itself is [signal-builder](https://github.com/StanislavBG/signal-builder); the gathering layer is [burrow](https://github.com/StanislavBG/burrow).
+The public face of all this is the trade-in-public dashboard — Alpaca account vs SPY, the live trade log, and the Reddit-signal provenance behind each position: [social-signals-trader](/projects/social-signals-trader/). The signal engine itself is signal-builder; the gathering layer is burrow.
 
 ## FAQ
 

@@ -34,7 +34,7 @@ A run of smaller decisions that each removed a fudge factor:
 
 ## The shims, the audit, and the reclaim
 
-Mid-week the trader shimmed its whole signal layer out to the new [signal-builder](https://github.com/StanislavBG/signal-builder) service — sentiment, news, fund_extractor, catalyst_calendar, proactive_scan, all delegating to the package (M2–M8). Clean on paper.
+Mid-week the trader shimmed its whole signal layer out to the new signal-builder service — sentiment, news, fund_extractor, catalyst_calendar, proactive_scan, all delegating to the package (M2–M8). Clean on paper.
 
 Then an architecture audit told the truth: the split was half-finished. signal-builder's orchestration modules were importing the trader's own strategies, events, and theses — a dependency cycle dressed up as a layer. The audit also flagged three overlapping decision engines (the agent path was ~41% rate-limited), dual order submitters with no shared lock, and a 605 MB unbounded data file. The signal split was the load-bearing one.
 
@@ -47,7 +47,7 @@ I'd separate "what data do I consume" from "what decisions do I make" before ext
 ## See it / build on it
 
 - [social-signals-trader](/projects/social-signals-trader/) — live dashboard, Alpaca-vs-SPY up top
-- [signal-builder](https://github.com/StanislavBG/signal-builder) — the producer the trader now rents from
+- signal-builder — the producer the trader now rents from
 - [The cycle, from signal-builder's side](/blog/signal-builder-m0-to-m9)
 
 ## FAQ

@@ -47,7 +47,7 @@ I'd have drawn the gather/interpret line at the start. Burrow shipped with senti
 
 ## See it / build on it
 
-- [Burrow on GitHub](https://github.com/StanislavBG/burrow) — the gather-only pipeline + MCP surface
+- Burrow (private repo) — the gather-only pipeline + MCP surface
 - [How the gather-only bet started](/blog/the-week-the-platform-got-dumber) — the previous build log
 - [social-signals-trader](/projects/social-signals-trader/) — the first consumer that now owns its own interpretation
 

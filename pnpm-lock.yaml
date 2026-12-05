@@ -4,9 +4,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-overrides:
-  '@bilkobibitkov/ai-tool-kit': ^0.1.0
-
 pnpmfileChecksum: sha256-Sq/j5ytqMah8uaA/7k++4XWhfc4jJ0hia8iattXKqDM=
 
 importers:
@@ -16,15 +13,9 @@ importers:
       '@apple/app-store-server-library':
         specifier: ^2.0.0
         version: 2.0.0
-      '@bilkobibitkov/ai-tool-kit':
-        specifier: ^0.1.0
-        version: 0.1.0(zod@3.25.76)
       '@bilkobibitkov/git-viewer':
         specifier: ^0.1.1
         version: 0.1.1
-      '@bilkobibitkov/page-roast':
-        specifier: ^0.1.0
-        version: 0.1.0(zod@3.25.76)
       '@clerk/backend':
         specifier: ^3.2.3
         version: 3.4.7(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -314,23 +305,9 @@ packages:
     resolution: {integrity: sha512-6zABk/ECA/QYSCQ1NGiVwwbQerUCZ+TQbp64Q3AgmfNvurHH0j8TtXa1qbShXA6qqkpAj4V5W8pP6mLe1mcMqA==}
     engines: {node: '>=18'}
 
-  '@bilkobibitkov/ai-tool-kit@0.1.0':
-    resolution: {integrity: sha512-rixPGzC++kvgKI+G85GNv64TlNjU55z8upx+0Fnnc/wAOJP2fyAG8SEm89dOCbiHHqXqu5vr63e5iBxhOq2orw==}
-    engines: {node: '>=18.0.0'}
-    peerDependencies:
-      zod: '>=3.0.0'
-    peerDependenciesMeta:
-      zod:
-        optional: true
-
   '@bilkobibitkov/git-viewer@0.1.1':
     resolution: {integrity: sha512-Rlrev12P8FckOn6F5SlJp9DLAwJFd53+ipYv+AZSG4veOWcA+hjAMpw79e2RJsriCs6hSRUPbkVeHjnM/c0b1A==}
     engines: {node: '>=18.0.0'}
-
-  '@bilkobibitkov/page-roast@0.1.0':
-    resolution: {integrity: sha512-kYARZKEA8TsbkgRcRi6EWJB0HQ7NpwlviqRsLaMpw5W468iZV+RsGE4kBdFOZOjx+5s68c2fED+WTAzBQQK+EA==}
-    engines: {node: '>=18.0.0'}
-    hasBin: true
 
   '@bilkobibitkov/threewinds-engine@0.1.2':
     resolution: {integrity: sha512-iZaAPhMM3j3k4KpdU5RpaDaHXYLjoF0YXFRcItBhN4H7kMHZgBt7Mxfr0jURjlVi0hJni6xeq0qVBix2v09gEw==}
@@ -4136,21 +4113,10 @@ snapshots:
 
   '@bcoe/v8-coverage@1.0.2': {}
 
-  '@bilkobibitkov/ai-tool-kit@0.1.0(zod@3.25.76)':
-    optionalDependencies:
-      zod: 3.25.76
-
   '@bilkobibitkov/git-viewer@0.1.1':
     dependencies:
       '@octokit/rest': 21.1.1
       p-limit: 6.2.0
-
-  '@bilkobibitkov/page-roast@0.1.0(zod@3.25.76)':
-    dependencies:
-      '@bilkobibitkov/ai-tool-kit': 0.1.0(zod@3.25.76)
-      picocolors: 1.1.1
-    transitivePeerDependencies:
-      - zod
 
   '@bilkobibitkov/threewinds-engine@0.1.2': {}
 

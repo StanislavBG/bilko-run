@@ -2,7 +2,7 @@
 
 Companion to [`host-contract.md`](./host-contract.md). That document covers the **static-path sibling app** contract (apps deployed to `bilko.run/projects/<slug>/`). This document covers the **npm package** contract (libraries and CLIs published to `npmjs.com`).
 
-The two contracts are independent: a sibling app may also publish parts of itself to npm; a published npm package need not be a sibling app. A package that is both (for example the PageRoast CLI and its `/projects/page-roast/` page) follows both contracts.
+The two contracts are independent: a sibling app may also publish parts of itself to npm; a published npm package need not be a sibling app. A package that is both (for example a CLI that also has a `/projects/<slug>/` page) follows both contracts.
 
 ## What the host provides for npm packages
 
@@ -15,8 +15,8 @@ Nothing at runtime. npm packages are standalone: they don't inherit bilko.run au
 ## What this applies to
 
 - Reusable libraries: `host-kit` (in this repo, `packages/host-kit/`).
-- CLIs users `npx`: `@bilkobibitkov/page-roast`.
-- Monorepo subpackages: anything under `Preflight/packages/*`, for example `@bilkobibitkov/preflight-license` (`Preflight/packages/license`).
+- CLIs users run with `npx`: `@bilkobibitkov/<name>`.
+- Monorepo subpackages: a package inside a sibling repo's pnpm workspace (`<repo>/packages/*`).
 
 ## When code earns its own npm package
 
@@ -33,8 +33,8 @@ If none apply, leave the code in its host repo.
 | Kind | Example | Build shape | Notes |
 |---|---|---|---|
 | Library | `host-kit` | Dual ESM+CJS via `tsup`; `exports` map with `types`/`import`/`require` triple. | Browsers and Node both consume. |
-| CLI | `@bilkobibitkov/page-roast` | ESM-only is fine; `bin` field; `#!/usr/bin/env node` shim in `bin/<name>.js`. | `npx @bilkobibitkov/<name> --help` must work. |
-| Monorepo subpackage | `@bilkobibitkov/preflight-license` | Lives in a `pnpm-workspace.yaml` workspace. | Inter-package deps use the published version, not `workspace:*`, in the shipped tarball. |
+| CLI | a CLI users run with `npx` | ESM-only is fine; `bin` field; `#!/usr/bin/env node` shim in `bin/<name>.js`. | `npx @bilkobibitkov/<name> --help` must work. |
+| Monorepo subpackage | a package inside a pnpm workspace | Lives in a `pnpm-workspace.yaml` workspace. | Inter-package deps use the published version, not `workspace:*`, in the shipped tarball. |
 
 ## Required file tree
 

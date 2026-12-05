@@ -14,10 +14,10 @@ vi.mock('../server/services/stripe.js', () => ({
 
 vi.mock('../server/gemini.js', () => ({ askGemini: vi.fn() }));
 
-vi.mock('@bilkobibitkov/page-roast', () => ({ roastPage: vi.fn() }));
+vi.mock('../server/services/page-roast-engine.js', () => ({ roastPage: vi.fn() }));
 
 import Fastify from 'fastify';
-import { roastPage } from '@bilkobibitkov/page-roast';
+import { roastPage } from '../server/services/page-roast-engine.js';
 import { initDb, dbRun } from '../server/db.js';
 import { getTokenBalance } from '../server/services/tokens.js';
 import { mintAgentApiKey } from '../server/services/agent-api-keys.js';

@@ -14,11 +14,11 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import Stripe from 'stripe';
 import { chromium, type Browser } from '@playwright/test';
 
-vi.mock('@bilkobibitkov/page-roast', () => ({
+vi.mock('../server/services/page-roast-engine.js', () => ({
   roastPage: vi.fn(async () => ({ scores: { total_score: 71, grade: 'C', roast: 'meh' } })),
 }));
 
-import { roastPage } from '@bilkobibitkov/page-roast';
+import { roastPage } from '../server/services/page-roast-engine.js';
 import { AGENT_OFFERS } from '../shared/agent-offers.js';
 import { entryForPriceType } from '../shared/product-catalog.js';
 import { initDb } from '../server/db.js';

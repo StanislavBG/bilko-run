@@ -5,7 +5,7 @@ import { requireAuth } from '../../clerk.js';
 import { creditGate, toolErrorReply, enforceCallLimits, isAdminEmail } from './_shared.js';
 import { getActiveSubscriptionLive } from '../../services/stripe.js';
 import { grantFreeTokens, hasTokenAccount } from '../../services/tokens.js';
-import { roastPage } from '@bilkobibitkov/page-roast';
+import { roastPage } from '../../services/page-roast-engine.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 

@@ -35,7 +35,7 @@ vi.mock('../server/services/page-fetch.js', () => ({
   fetchPageBounded: vi.fn().mockResolvedValue('Lorem ipsum dolor sit amet. '.repeat(100)),
 }));
 
-vi.mock('@bilkobibitkov/page-roast', () => ({
+vi.mock('../server/services/page-roast-engine.js', () => ({
   roastPage: vi.fn().mockResolvedValue({
     scores: { total_score: 80, grade: 'B', roast: 'ok' },
     scoreA: {}, scoreB: {}, comparison: {},
@@ -55,7 +55,7 @@ import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
 import { deductToken, refundTokens } from '../server/services/tokens.js';
 import { askGeminiJson } from '../server/routes/tools/_shared.js';
-import { roastPage } from '@bilkobibitkov/page-roast';
+import { roastPage } from '../server/services/page-roast-engine.js';
 import { registerStackAuditRoutes } from '../server/routes/tools/stack-audit.js';
 import { registerLaunchGraderRoutes } from '../server/routes/tools/launch-grader.js';
 import { registerPageRoastRoutes } from '../server/routes/tools/page-roast.js';

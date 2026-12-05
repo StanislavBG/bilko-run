@@ -375,7 +375,7 @@ An envelope is kept at most 30 days. It is deleted when:
 
 Host code is framework by default — it should not know about one specific app. These exceptions are allowed because the app can't work without a host-side gateway:
 
-- AI-tool gateway routes — `server/routes/tools/` (includes the PageRoast `roast_page` MCP tool, `server/routes/tools/page-roast.ts`, registered on the `/mcp` catalog server), the `PAID_TOOL_SLUGS` ceiling seed in `server/db.ts`, and the `audience: 'audience-decoder'` entry of `APP_TO_PRODUCT` in `src/App.tsx`
+- AI-tool gateway routes — `server/routes/tools/` (includes the PageRoast `roast_page` MCP tool, `server/routes/tools/page-roast.ts`, and its roast engine `server/services/page-roast-engine.ts`, registered on the `/mcp` catalog server), the `PAID_TOOL_SLUGS` ceiling seed in `server/db.ts`, and the `audience: 'audience-decoder'` entry of `APP_TO_PRODUCT` in `src/App.tsx`
 - PageRoast `roast_page` on the agent surface — its name in the tool list in `server/routes/agent-storefront.ts` and its agent-key check on `/mcp` in `server/routes/project-catalog.ts`
 - Stepproof package card — the `stepproof` entry in `src/data/packages.ts`
 - Observability Command preview — the per-app sample rows (`COUNTRIES` through `HITS`) in `src/pages/admin/command/PreviewPage.tsx`

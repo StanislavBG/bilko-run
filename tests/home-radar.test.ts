@@ -9,16 +9,16 @@ const card = (i: number, over: Record<string, unknown> = {}) => ({
   slug: `proj-${i}`, name: `Proj ${i}`, category: 'Tool', blurb: `Blurb ${i}`,
   href: `/projects/proj-${i}/`, isInternal: false, status: 'live' as const, ...over,
 });
-const projects = Array.from({ length: 12 }, (_, i) => card(i));
+const projects = Array.from({ length: 14 }, (_, i) => card(i));
 const posts = Array.from({ length: 7 }, (_, i) => ({ slug: `post-${i}`, title: `Post ${i}` }));
 
 describe('buildRadarItems', () => {
   const { items, counts } = buildRadarItems({ projects, posts });
-  it('caps each sector (projects 12, posts 5, channels 3)', () => {
+  it('14 projects in: caps each sector (projects 12, posts 5, channels 3)', () => {
     expect(items.filter(i => i.sec === 0)).toHaveLength(12);
     expect(items.filter(i => i.sec === 1)).toHaveLength(5);
     expect(items.filter(i => i.sec === 2)).toHaveLength(3);
-    expect(counts).toEqual(['12 live', 'Weekly logs', 'Open inbox']);
+    expect(counts).toEqual(['14 live', 'Weekly logs', 'Open inbox']);
   });
   it('shows every public project', () => {
     expect(PUBLIC_CARDS.length).toBeLessThanOrEqual(MAX_PROJECTS);

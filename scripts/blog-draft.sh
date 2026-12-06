@@ -204,9 +204,17 @@ if [[ $RC -ne 0 ]]; then
   elif [[ $CLAUDE_RC -ne 0 ]]; then
     fail "rewrite claude exited with status $CLAUDE_RC"
   fi
+  FIRST_SLUG="$(jq -r .slug "$ART/draft-meta.json")"
+  FIRST_CATEGORY="$(jq -r .category "$ART/draft-meta.json")"
+  # The rewrite reply names its own images; drop the first draft's so none is left unreferenced.
+  rm -rf "$OUT/images"
   apply_reply "$REWRITE_REPLY"
   RC=$?
   [[ $RC -eq 0 ]] || fail "bad rewrite reply: ${APPLY_OUT:-skipped}"
+  [[ "$(jq -r .slug "$ART/draft-meta.json")" == "$FIRST_SLUG" ]] \
+    || fail "rewrite changed the slug ($FIRST_SLUG -> $(jq -r .slug "$ART/draft-meta.json")); it must keep it"
+  [[ "$(jq -r .category "$ART/draft-meta.json")" == "$FIRST_CATEGORY" ]] \
+    || fail "rewrite changed the category ($FIRST_CATEGORY -> $(jq -r .category "$ART/draft-meta.json")); it must keep it"
   check_post
   RC=$?
   if [[ $RC -ne 0 ]]; then

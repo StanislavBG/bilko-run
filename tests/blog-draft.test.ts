@@ -47,7 +47,8 @@ fs.writeFileSync(env.FAKE_DIR + '/claude-args.txt', argv.join(' '));
 fs.appendFileSync(env.FAKE_DIR + '/claude-calls.log', argv[argv.indexOf('-p') + 1].slice(0, 60).replace(/\\n/g, ' ') + '\\n');
 const mi = argv.indexOf('--model');
 if (argv[mi + 1] !== 'claude-sonnet-5') { process.stderr.write('no model pin'); process.exit(9); }
-const mode = env.FAKE_MODE;
+const rewriting = argv[argv.indexOf('-p') + 1].startsWith('You are rewriting');
+const mode = rewriting && env.FAKE_REWRITE_MODE ? env.FAKE_REWRITE_MODE : env.FAKE_MODE;
 if (mode === 'fail') { process.stderr.write('boom'); process.exit(3); }
 if (mode === 'touch-drafts') { fs.mkdirSync(env.FAKE_DRAFTS, { recursive: true }); fs.writeFileSync(env.FAKE_DRAFTS + '/rogue.md', 'x'); }
 if (mode === 'touch-content') fs.writeFileSync(env.FAKE_ROOT + '/content/blog/zz-rogue.md', 'x');
@@ -60,6 +61,9 @@ const text = {
   drafted: draft('public-one'), 'touch-drafts': draft('public-one'), 'touch-content': draft('public-one'),
   fenced: '\\x60\\x60\\x60json\\n' + draft('public-one') + '\\n\\x60\\x60\\x60',
   nonpublic: draft('admin-only', { images: [] }),
+  newslug: draft('public-one', { slug: 'other-slug' }),
+  newcategory: draft('public-one', { category: 'Deep Dive' }),
+  noimage: draft('public-one', { images: [] }),
   badslug: draft('public-one', { slug: 'Bad Slug' }),
   foreignimage: draft('public-one', { images: [{ file: 'public-two-home.jpg', alt: 'x', caption: '' }] }),
   skipped: JSON.stringify({ status: 'skipped', reason: 'all projects on cooldown' }),
@@ -391,6 +395,19 @@ describe('blog-draft.sh', () => {
     expect(result().status).toBe('error');
     expect(result().error).toContain('report: run 2 long sentences');
     expect(calls()).toHaveLength(2);
+  });
+
+  it.each([['newslug', 'changed the slug'], ['newcategory', 'changed the category']])(
+    'rewrite reply %s: error naming the change', (rewriteMode, message) => {
+      const r = run('drafted', undefined, { FAKE_READABILITY_SEQ: '1 0', FAKE_REWRITE_MODE: rewriteMode });
+      expect(r.status).toBe(1);
+      expect(result().error).toContain(message);
+    });
+
+  it('a rewrite that drops an image leaves no unreferenced image behind', () => {
+    const r = run('drafted', undefined, { FAKE_READABILITY_SEQ: '1 0', FAKE_REWRITE_MODE: 'noimage' });
+    expect(r.status).toBe(0);
+    expect(existsSync(join(out, 'images', 'public-one-home.jpg'))).toBe(false);
   });
 
   it.each(['fail', 'malformed', 'nonpublic'])('%s: error with no rewrite call', (mode) => {

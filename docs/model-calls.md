@@ -8,7 +8,7 @@ Portfolio RULE-17 (script drives, model writes): plain code decides what to proc
 
 ```sh
 npx tsx scripts/claude-task.ts --pipeline <p> --step <s> --agent <persona> --timeout <sec> [--cwd <dir>] -- \
-  -p "<prompt>" --model <model> [--dangerously-skip-permissions] [--output-format text]
+  -p "<prompt>" --model <model> [--tools ""] [--max-turns 1] [--output-format text|json]
 ```
 
 - No `--model`, or an empty one: exit 2, nothing runs.
@@ -22,7 +22,7 @@ Overrides for tests: `BILKO_SM_ADMIN_API` (discovery file) and `BILKO_SM_TASK_SP
 
 | Caller | pipeline / step | Persona | Model | What plain code decides | What the model does |
 | --- | --- | --- | --- | --- | --- |
-| `scripts/blog-draft.sh` (run by Burrow `blog_publish`, `app/pipelines/blog_post/drafter.py`) | `blog_publish` / `draft` | `bilko-blog-drafter` | `claude-sonnet-5` | Slot, subject candidates and cooldown (`scripts/blog-subjects.ts`), timeout, guarded paths, post shape, subject check, readability gate, seeding (`scripts/blog-seed.sh`) | Scans the subject's git history, writes `post.md`, captures 0-3 screenshots, or answers skipped |
+| `scripts/blog-draft.sh` (run by Burrow `blog_publish`, `app/pipelines/blog_post/drafter.py`) | `blog_publish` / `draft` | `bilko-blog-drafter` | `claude-sonnet-5` | Slot, subject candidates and cooldown (`scripts/blog-subjects.ts`); the scan input: each candidate's listing, commits and diff summary since its last post (`gh api`) and a screenshot of its bilko.run page (`scripts/blog-draft-gather.ts gather`, via `scripts/blog-video-capture.ts`); timeout; writing `post.md` and `images/` from the reply and re-checking its subject against the candidates (`scripts/blog-draft-gather.ts apply`); guarded paths, post shape, subject check, readability gate, seeding (`scripts/blog-seed.sh`) | One turn, no tools (`--tools ""`, `--output-format json`): answers JSON `{status, slug, title, excerpt, category, project, body, images}` or `{status: "skipped", reason}` |
 
 `scripts/blog-cadence-watchdog.sh` makes no model call of its own; it runs `blog-draft.sh`. The server makes no model calls through the `claude` CLI.
 
@@ -30,6 +30,4 @@ The model and persona are set in `scripts/blog-pipeline-lib.sh` (`BP_CLAUDE_MODE
 
 ## Exception list
 
-| Call site | Breaks | Reason |
-| --- | --- | --- |
-| `scripts/blog-draft.sh` | Uses tools (`gh`, file reads and writes, browser screenshots) over many turns, timeout 2400 s | Drafting needs the subject's real git history and screenshots of the live app. Until plain code gathers those and passes them in as text, the model gathers them itself. |
+None. Every call site is one turn with no tools.

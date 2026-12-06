@@ -37,7 +37,8 @@ bp_json_escape() {
   printf '%s' "$1" | tr '\n\r\t' '   ' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr -d '\000-\037'
 }
 
-# bp_fm_get <file> <key> — value of a single-line top-level frontmatter key, unquoted.
+# bp_fm_get <file> <key> — value of a single-line top-level frontmatter key, unquoted. A
+# double-quoted value has its \" and \\ escapes decoded (post.md and drafts write JSON-quoted values).
 bp_fm_get() {
   awk -v key="$2" '
     NR == 1 { if ($0 != "---") exit; next }
@@ -45,7 +46,18 @@ bp_fm_get() {
     index($0, key ":") == 1 {
       v = substr($0, length(key) + 2)
       sub(/^[ \t]+/, "", v); sub(/[ \t\r]+$/, "", v)
-      if (v ~ /^".*"$/ || v ~ /^'"'"'.*'"'"'$/) v = substr(v, 2, length(v) - 2)
+      if (v ~ /^".*"$/) {
+        v = substr(v, 2, length(v) - 2); o = ""
+        for (i = 1; i <= length(v); i++) {
+          c = substr(v, i, 1)
+          if (c == "\\" && i < length(v)) {
+            n = substr(v, i + 1, 1)
+            if (n == "\"" || n == "\\" || n == "/") { o = o n; i++; continue }
+          }
+          o = o c
+        }
+        v = o
+      } else if (v ~ /^'"'"'.*'"'"'$/) v = substr(v, 2, length(v) - 2)
       print v; exit
     }' "$1"
 }
@@ -92,57 +104,52 @@ bp_brief_project() {
   jq -r 'if (.brief | type) == "object" then ((.brief.project // "") | tostring | gsub("^\\s+|\\s+$"; "")) else "" end' "$1"
 }
 
-# bp_draft_prompt <out_dir> <slot> <authored_at> <subjects_json> [context_file] — the unattended
-# phases 1-5d prompt. subjects_json is scripts/blog-subjects.ts candidates output. A context with
-# a brief object (an owner-commissioned post) adds one paragraph; without one the prompt is
+# bp_draft_prompt <gather_json> <slot> <authored_at> <subjects_json> [context_file] — the one-turn,
+# no-tool draft prompt. gather_json is scripts/blog-draft-gather.ts gather output (commits, diff
+# summary, listing and screenshots per candidate); subjects_json is scripts/blog-subjects.ts
+# candidates output. The voice and truth rules are inlined from the blog-from-git skill. A context
+# with a brief object (an owner-commissioned post) adds one paragraph; without one the prompt is
 # unchanged. Returns 1 when the context's brief cannot be read.
 bp_draft_prompt() {
-  local out="$1" slot="$2" authored_at="$3" subjects="$4" context="${5:-}" context_note="" brief_note="" brief_project=""
+  local gather="$1" slot="$2" authored_at="$3" subjects="$4" context="${5:-}" brief_note="" brief_project=""
+  local skill="$BP_LIB_DIR/../.claude/skills/blog-from-git"
   if [[ -n "$context" ]]; then
-    context_note="
-Burrow's draft context is the JSON file ${context}: read it. Its public_projects list is the public set above, and its blog_posts (newest queued or published posts, newest first) are already counted in cooling_off — Burrow's queued drafts are not in blog-ledger.md yet."
     brief_project="$(bp_brief_project "$context")" || { echo "cannot read the brief in draft context $context" >&2; return 1; }
     if [[ -n "$brief_project" ]]; then
       brief_note="
 
-OWNER-COMMISSIONED POST: the draft context has a brief object, so this slot is an owner-commissioned post about ${brief_project}. The brief sets the mode, the angle and the scan range; blog.config.yaml's truth rules, the subject rule and the readability policy still apply.
-- Mode: Focused (the SKILL.md mode table), on brief.project. Write post.md's frontmatter as project: ${brief_project}; scripts/blog-draft.sh refuses a post about any other project.
+OWNER-COMMISSIONED POST: the draft context has a brief object, so this slot is an owner-commissioned post about ${brief_project}. The brief (the \"brief\" key in the scan input) sets the mode, the angle and the scan range; blog.config.yaml's truth rules, the subject rule and the readability policy still apply.
+- Mode: Focused (the SKILL.md mode table), on brief.project. Set \"project\": \"${brief_project}\"; scripts/blog-draft.sh refuses a post about any other project.
 - Angle: take it from brief.angle.
-- Scan range: take it from brief.sources (a repo's from_ref..to_ref, files, packages), not from the date of the last post. The range may start before the last post; scan all of it.
-- Facts: brief.facts are leads, not sources. Verify each one against brief.sources before you use it, and leave out any you cannot verify.
+- Scan range: the scan input already holds brief.sources' range for ${brief_project}; take it from brief.sources, not from the date of the last post.
+- Facts: brief.facts are leads, not sources. Verify each one against the scan input before you use it, and leave out any you cannot verify.
 - Links: use brief.links for the post's links and its call to action.
 - Never make a claim listed in brief.avoid_claims.
 Where the brief leaves a field out, follow the skill's default for that step."
     fi
   fi
   cat <<PROMPT
-You are running unattended, called by Burrow's blog drafter (scripts/blog-draft.sh). There is NO human present. The intended publish slot is ${slot}; Burrow owns the slot and the publishing, you only draft. This run started at ${authored_at}.
+You are drafting one bilko.run blog post for Burrow's blog drafter (scripts/blog-draft.sh). There is NO human present and you have NO tools: everything you may use is in this message. The intended publish slot is ${slot}; Burrow owns the slot and the publishing, you only draft. This run started at ${authored_at}.
 
-Follow the blog-from-git skill (.claude/skills/blog-from-git/SKILL.md) but run PHASES 1-5d ONLY: 1 Rotation (read rotation.md + blog-ledger.md — the subject rule below replaces the ledger's own cooldown reading), 2 Scan, 3 Research, 4 Ground, 5 Draft (voice.md), 5d Illustrate (images.md). Obey blog.config.yaml truth rules and the readability policy.
+Write a short product update (the blog-from-git skill's Draft phase): what the reader can now DO with the project, grounded only in the scan input below. Obey the voice rules and blog.config.yaml's truth rules and readability policy, quoted below. Never state a fact the scan input does not support. Use full https:// links.
 
-SUBJECT RULE (owner, 2026-11-05; scripts/blog-draft.sh refuses a post that breaks it): the post is about exactly ONE project from "candidates" below — the projects https://bilko.run/projects shows without admin, minus cooling_off and retired, best first (never covered, then longest since last covered). Spotlight mode takes the FIRST candidate. A post driven by new work may take any candidate with new work in the window. Never write about, link, or screenshot any project outside "public" (admin-only projects such as mindswiffer or sudoku, and untiled ones such as burrow, are never a subject). Name the subject in post.md's frontmatter as project: <its slug from the list>.
-Subjects (scripts/blog-subjects.ts): ${subjects}${context_note}${brief_note}
+SUBJECT RULE (owner, 2026-11-05; scripts/blog-draft.sh refuses a reply that breaks it): the post is about exactly ONE project from "candidates" below — the projects https://bilko.run/projects shows without admin, minus cooling_off and retired, best first (never covered, then longest since last covered). Spotlight mode takes the FIRST candidate. A post driven by new work may take any candidate with new work in the window. The subject must be one of the scan input's "subjects" (the first candidates); a post about any other candidate is refused. Never write about or link any project outside "public" (admin-only projects such as mindswiffer or sudoku, and untiled ones such as burrow, are never a subject).
+Subjects (scripts/blog-subjects.ts): ${subjects}${brief_note}
 
-Content DAG: follow .claude/skills/blog-from-git/dag.md, but write every pipeline artifact (questions.json, evidence.json, outline.json, renditions/linkedin.md, renditions/x.md) under ${out}/artifacts/<slug>/ — NOT under .claude/skills/blog-from-git/drafts/.
+Scan input (scripts/blog-draft-gather.ts; per candidate: listing, commits since its last post, diff summary, screenshot files):
+$(cat "$gather")
 
-Output directory: ${out}
-Write ONLY inside that directory:
-- ${out}/post.md — the finished post: YAML frontmatter with exactly these single-line keys: slug, title, excerpt, category, project; then the markdown body.
-- ${out}/images/<name>.jpg — 0-3 real screenshots (images.md sections 2-4), each at most 220 KB. Capture them into a temp dir and copy the keepers here. Reference each in the body as ![alt](/blog-images/<slug>/<name>.jpg "caption"). Do NOT copy them to public/blog-images/.
-- ${out}/artifacts/ — the DAG files above.
+Images: you may use 0-3 of the subject's own "screenshots" files, by exact file name. Do not invent file names. The script copies them and places any you do not reference in the body at its end; to place one yourself, write ![alt](/blog-images/<slug>/<file> "caption").
 
-Before you finish, run \`npx tsx scripts/blog-readability.ts ${out}/post.md\`; it must exit 0. Rewrite and re-run up to 2 times.
+REPLY FORMAT: answer with ONE JSON object and nothing else (no prose, no code fence).
+Drafted: {"status":"drafted","slug":"<lowercase-words-with-dashes>","title":"...","excerpt":"<one sentence>","category":"Product Update","project":"<candidate slug>","body":"<markdown body, no frontmatter>","images":[{"file":"<screenshot file>","alt":"...","caption":"..."}]}
+If no candidate is worth writing about, do not invent a post: {"status":"skipped","reason":"<why>"}
 
-STOP AFTER PHASE 5d. There is no approve or seed phase in this run. You must NOT:
-- create, edit or delete anything under content/blog/ or public/blog-images/
-- edit or append to .claude/skills/blog-from-git/blog-ledger.md
-- create, edit, move or delete anything in .claude/skills/blog-from-git/drafts/
-- run git add, git commit, git push, git stash or git checkout
-- write any file outside ${out} (except throwaway temp dirs)
-The script checks these paths afterward and fails the run if any changed.
+--- voice.md ---
+$(cat "$skill/voice.md")
 
-If no candidate is worth writing about, do not invent a post and do not write post.md. Print exactly one final line: DRAFT_RESULT: skipped reason="<why>"
-Otherwise, when post.md is done, print exactly one final line: DRAFT_RESULT: drafted
+--- blog.config.yaml ---
+$(cat "$skill/blog.config.yaml")
 PROMPT
 }
 

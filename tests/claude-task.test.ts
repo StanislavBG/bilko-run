@@ -170,4 +170,13 @@ describe('claude-task.ts', () => {
     expect(imp?.body.records[0]).toMatchObject({ status: 'error', exitCode: 3 });
     expect(spooled()).toHaveLength(0);
   });
+
+  it('a no-tool JSON call: --tools "" maps to an empty tool list, no skipPermissions', async () => {
+    await fakeSm(() => ({ status: 200, body: { taskId: 't2', status: 'ok', exitCode: 0, stdout: '{"type":"result","result":"{}"}' } }));
+    const r = await run(['-p', 'write it', '--model', 'claude-sonnet-5', '--tools', '', '--max-turns', '1', '--output-format', 'json']);
+    expect(r.status).toBe(0);
+    const task = requests.find((q) => q.path === '/admin/tasks');
+    expect(task?.body.runtime).toMatchObject({ tools: [], maxTurns: 1, outputFormat: 'json' });
+    expect(task?.body.runtime.skipPermissions).toBeUndefined();
+  });
 });

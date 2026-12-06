@@ -37,27 +37,53 @@ const BRIEF = {
   avoid_claims: ['It is a hosted service.'],
 };
 
-const FAKE_CLAUDE = `#!/bin/bash
-echo "$@" > "$FAKE_DIR/claude-args.txt"
-case " $* " in *" --model claude-sonnet-5 "*) ;; *) echo "no model pin" >&2; exit 9 ;; esac
-case "$FAKE_MODE" in
-  drafted|nonpublic|badfm|touch-drafts|touch-content)
-    mkdir -p "$FAKE_OUT/images" "$FAKE_OUT/artifacts"
-    if [ "$FAKE_MODE" = badfm ]; then
-      printf -- '---\\ntitle: No slug here\\n---\\nBody text.\\n' > "$FAKE_OUT/post.md"
-    else
-      PROJECT=public-one; [ "$FAKE_MODE" = nonpublic ] && PROJECT=admin-only
-      printf -- '---\\nslug: shipped-it\\ntitle: "We shipped it"\\nexcerpt: A "short" note.\\ncategory: Product Update\\nproject: %s\\n---\\nBody text.\\n\\n![shot](/blog-images/shipped-it/home.jpg "Home")\\n' "$PROJECT" > "$FAKE_OUT/post.md"
-      printf 'jpg' > "$FAKE_OUT/images/home.jpg"
-    fi
-    [ "$FAKE_MODE" = touch-drafts ] && { mkdir -p "$FAKE_DRAFTS"; echo x > "$FAKE_DRAFTS/rogue.md"; }
-    [ "$FAKE_MODE" = touch-content ] && echo x > "$FAKE_ROOT/content/blog/zz-rogue.md"
-    echo "DRAFT_RESULT: drafted" ;;
-  skipped) echo 'DRAFT_RESULT: skipped reason="all projects on cooldown"' ;;
-  nopost) echo "done" ;;
-  fail) echo "boom" >&2; exit 3 ;;
+// The fake claude answers the way `claude -p --output-format json` does: one result envelope.
+const FAKE_CLAUDE = `#!/usr/bin/env node
+const fs = require('fs');
+const env = process.env;
+const argv = process.argv.slice(2);
+fs.writeFileSync(env.FAKE_DIR + '/claude-args.json', JSON.stringify(argv));
+fs.writeFileSync(env.FAKE_DIR + '/claude-args.txt', argv.join(' '));
+const mi = argv.indexOf('--model');
+if (argv[mi + 1] !== 'claude-sonnet-5') { process.stderr.write('no model pin'); process.exit(9); }
+const mode = env.FAKE_MODE;
+if (mode === 'fail') { process.stderr.write('boom'); process.exit(3); }
+if (mode === 'touch-drafts') { fs.mkdirSync(env.FAKE_DRAFTS, { recursive: true }); fs.writeFileSync(env.FAKE_DRAFTS + '/rogue.md', 'x'); }
+if (mode === 'touch-content') fs.writeFileSync(env.FAKE_ROOT + '/content/blog/zz-rogue.md', 'x');
+const draft = (project, extra) => JSON.stringify(Object.assign({
+  status: 'drafted', slug: 'shipped-it', title: 'We shipped it', excerpt: 'A "short" note.',
+  category: 'Product Update', project, body: 'Body text.',
+  images: [{ file: 'public-one-home.jpg', alt: 'The home page', caption: 'Home' }],
+}, extra || {}));
+const text = {
+  drafted: draft('public-one'), 'touch-drafts': draft('public-one'), 'touch-content': draft('public-one'),
+  fenced: '\\x60\\x60\\x60json\\n' + draft('public-one') + '\\n\\x60\\x60\\x60',
+  nonpublic: draft('admin-only', { images: [] }),
+  badslug: draft('public-one', { slug: 'Bad Slug' }),
+  foreignimage: draft('public-one', { images: [{ file: 'public-two-home.jpg', alt: 'x', caption: '' }] }),
+  skipped: JSON.stringify({ status: 'skipped', reason: 'all projects on cooldown' }),
+  malformed: '{"status": "drafted", "slug": ',
+  nojson: 'I could not decide.',
+}[mode];
+process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: text ?? '' }) + '\\n');
+`;
+
+// Stands in for gh: no network in tests, so every gh call fails and gather records a note.
+const FAKE_GH = '#!/bin/sh\necho "gh: offline in tests" >&2\nexit 1\n';
+
+// npx: blog-subjects.ts, blog-draft-gather.ts and claude-task.ts run for real; the screenshot capture
+// writes a tiny fake jpg per shot name; anything else stands in for blog-readability.ts.
+const FAKE_NPX = `#!/bin/sh
+case "$2" in
+  *blog-subjects.ts|*claude-task.ts|*blog-draft-gather.ts) shift; exec "$REAL_TSX" "$@" ;;
+  *blog-video-capture.ts)
+    [ -n "$FAKE_NO_SHOTS" ] && exit 1
+    shots=""; outd=""
+    while [ $# -gt 0 ]; do case "$1" in --shots) shots="$2"; shift 2 ;; --out) outd="$2"; shift 2 ;; *) shift ;; esac; done
+    for n in $(grep -o '"name":"[^"]*"' "$shots" | sed 's/"name":"//; s/"$//'); do printf 'jpg' > "$outd/$n.jpg"; done
+    exit 0 ;;
 esac
-exit 0
+exit "\${FAKE_READABILITY_RC:-0}"
 `;
 
 describe('blog-draft.sh', () => {
@@ -76,13 +102,8 @@ describe('blog-draft.sh', () => {
     symlinkSync(process.execPath, join(fake, 'node'));
     realTsx = writeTsxShim(fake);
     writeFileSync(join(fake, 'claude'), FAKE_CLAUDE, { mode: 0o755 });
-    // npx stands in for `npx tsx scripts/blog-readability.ts`; blog-subjects.ts and claude-task.ts run for real.
-    // pnpm only needs to resolve.
-    writeFileSync(
-      join(fake, 'npx'),
-      '#!/bin/sh\ncase "$2" in *blog-subjects.ts|*claude-task.ts) shift; exec "$REAL_TSX" "$@" ;; esac\nexit "${FAKE_READABILITY_RC:-0}"\n',
-      { mode: 0o755 },
-    );
+    writeFileSync(join(fake, 'gh'), FAKE_GH, { mode: 0o755 });
+    writeFileSync(join(fake, 'npx'), FAKE_NPX, { mode: 0o755 });
     writeFileSync(join(tmp, 'context.json'), JSON.stringify(CONTEXT));
     writeFileSync(join(fake, 'pnpm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   });
@@ -138,22 +159,14 @@ describe('blog-draft.sh', () => {
     if (sm) await new Promise((r) => sm!.close(r));
     sm = null;
   });
-  // A fake Session Manager: answers POST /admin/tasks with `reply`; on 200 ok it writes post.md
-  // the way the real run would, so the rest of blog-draft.sh runs unchanged.
+  // A fake Session Manager: answers POST /admin/tasks with `reply` (stdout = claude's JSON envelope).
   async function fakeSm(reply: { status: number; body: Record<string, unknown> }) {
     const tasks: any[] = [];
     sm = createServer((req, res) => {
       let raw = '';
       req.on('data', (d) => (raw += d));
       req.on('end', () => {
-        if (req.url === '/admin/tasks') {
-          tasks.push(JSON.parse(raw));
-          if (reply.status === 200) {
-            mkdirSync(join(out, 'images'), { recursive: true });
-            writeFileSync(join(out, 'post.md'), '---\nslug: shipped-it\ntitle: "We shipped it"\nexcerpt: A note.\ncategory: Product Update\nproject: public-one\n---\nBody text.\n\n![shot](/blog-images/shipped-it/home.jpg "Home")\n');
-            writeFileSync(join(out, 'images/home.jpg'), 'jpg');
-          }
-        }
+        if (req.url === '/admin/tasks') tasks.push(JSON.parse(raw));
         res.writeHead(reply.status, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(reply.body));
       });
@@ -162,20 +175,27 @@ describe('blog-draft.sh', () => {
     writeFileSync(join(tmp, 'admin-api.json'), JSON.stringify({ port: (sm.address() as AddressInfo).port, token: 't' }));
     return tasks;
   }
+  const envelope = (result: unknown) =>
+    JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify(result) });
 
-  it('SM ok: the draft runs as a Session Manager Task and claude is never launched', async () => {
-    const tasks = await fakeSm({ status: 200, body: { taskId: 't1', status: 'ok', exitCode: 0, stdout: 'DRAFT_RESULT: drafted' } });
+  it('SM ok: one no-tool Task with the gathered scan input; claude is never launched', async () => {
+    const tasks = await fakeSm({ status: 200, body: { taskId: 't1', status: 'ok', exitCode: 0, stdout: envelope({
+      status: 'drafted', slug: 'shipped-it', title: 'We shipped it', excerpt: 'A note.', category: 'Product Update',
+      project: 'public-one', body: 'Body text.', images: [{ file: 'public-one-home.jpg', alt: 'Home', caption: 'Home' }],
+    }) } });
     const r = await runAsync('drafted');
     expect(r.status).toBe(0);
     expect(result()).toMatchObject({ status: 'drafted', slug: 'shipped-it', project: 'public-one' });
     expect(tasks).toHaveLength(1);
     expect(tasks[0]).toMatchObject({
       agent: 'bilko-blog-drafter',
-      timeoutSec: 2400,
       caller: { pipeline: 'blog_publish', step: 'draft' },
-      runtime: { skipPermissions: true, outputFormat: 'text', cwd: ROOT },
+      runtime: { tools: [], maxTurns: 1, outputFormat: 'json', cwd: ROOT },
     });
-    expect(tasks[0].prompt).toContain('blog-from-git');
+    expect(tasks[0].runtime.skipPermissions).toBeUndefined();
+    expect(tasks[0].prompt).toContain('you have NO tools');
+    expect(tasks[0].prompt).toContain('"screenshots": [\n        "public-one-home.jpg"');
+    expect(tasks[0].prompt).toContain('no GitHub repo in the registry entry');
     expect(existsSync(join(fake, 'claude-args.txt'))).toBe(false);
     expect(spooled()).toHaveLength(0);
   });
@@ -211,7 +231,12 @@ describe('blog-draft.sh', () => {
       project: 'public-one',
     });
     expect(existsSync(join(out, 'post.md'))).toBe(true);
-    expect(existsSync(join(out, 'images/home.jpg'))).toBe(true);
+    expect(readFileSync(join(out, 'post.md'), 'utf8')).toContain('![The home page](/blog-images/shipped-it/public-one-home.jpg "Home")');
+    expect(existsSync(join(out, 'images/public-one-home.jpg'))).toBe(true);
+    const argv: string[] = JSON.parse(readFileSync(join(fake, 'claude-args.json'), 'utf8'));
+    expect(argv).not.toContain('--dangerously-skip-permissions');
+    expect(argv[argv.indexOf('--tools') + 1]).toBe('');
+    expect(argv[argv.indexOf('--output-format') + 1]).toBe('json');
     expect(claudeArgs()).toContain('--model claude-sonnet-5');
     expect(claudeArgs()).not.toContain('OWNER-COMMISSIONED');
     expect(claudeArgs()).not.toContain('brief_project');
@@ -226,7 +251,7 @@ describe('blog-draft.sh', () => {
     const prompt = claudeArgs();
     expect(prompt).toContain('owner-commissioned post about public-one');
     expect(prompt).toContain('Mode: Focused');
-    expect(prompt).toContain('project: public-one');
+    expect(prompt).toContain('"project": "public-one"');
     expect(prompt).toContain('take it from brief.sources');
     expect(prompt).toContain('brief.facts are leads');
     expect(prompt).toContain('Never make a claim listed in brief.avoid_claims');
@@ -266,9 +291,11 @@ describe('blog-draft.sh', () => {
 
   it('bp_draft_prompt: a brief adds exactly one paragraph; without one the prompt is unchanged', () => {
     const file = join(tmp, 'prompt-context.json');
+    const gatherFile = join(tmp, 'gather.json');
+    writeFileSync(gatherFile, '{"subjects":[]}');
     const prompt = () => {
-      const r = spawnSync('bash', ['-c', 'source "$1" && bp_draft_prompt /tmp/out "$2" 2026-10-13T15:00:00Z "{}" "$3"', '_',
-        join(ROOT, 'scripts/blog-pipeline-lib.sh'), SLOT, file], { encoding: 'utf8' });
+      const r = spawnSync('bash', ['-c', 'source "$1" && bp_draft_prompt "$4" "$2" 2026-10-13T15:00:00Z "{}" "$3"', '_',
+        join(ROOT, 'scripts/blog-pipeline-lib.sh'), SLOT, file, gatherFile], { encoding: 'utf8' });
       expect(r.status).toBe(0);
       return r.stdout;
     };
@@ -277,20 +304,32 @@ describe('blog-draft.sh', () => {
     writeFileSync(file, JSON.stringify({ ...CONTEXT, brief: BRIEF }));
     const briefed = prompt();
     const start = briefed.indexOf('\n\nOWNER-COMMISSIONED POST:');
-    const end = briefed.indexOf('\n\nContent DAG:');
+    const end = briefed.indexOf('\n\nScan input');
     expect(plain).not.toContain('OWNER-COMMISSIONED');
     expect(start).toBeGreaterThan(0);
     expect(end).toBeGreaterThan(start);
     expect(briefed.slice(0, start) + briefed.slice(end)).toBe(plain);
   });
 
-  it('refuses a post whose project is not public: non-zero exit, error result.json', () => {
+  it('off-candidate subject: refused after the call, no post.md', () => {
     const r = run('nonpublic');
     expect(r.status).toBe(1);
     expect(result().status).toBe('error');
-    expect(result().error).toContain('subject refused');
-    expect(result().error).toContain('admin-only');
+    expect(result().error).toContain('subject refused: admin-only is not one of the candidates');
     expect(result().slug).toBeUndefined();
+    expect(existsSync(join(out, 'post.md'))).toBe(false);
+  });
+
+  it('a fenced JSON reply is accepted', () => {
+    const r = run('fenced');
+    expect(r.status).toBe(0);
+    expect(result()).toMatchObject({ status: 'drafted', slug: 'shipped-it' });
+  });
+
+  it('no screenshots captured: a reply naming one is refused', () => {
+    const r = run('drafted', undefined, { FAKE_NO_SHOTS: '1' });
+    expect(r.status).toBe(1);
+    expect(result().error).toContain('image public-one-home.jpg is not a screenshot gathered for public-one');
   });
 
   it('skipped: exit 0, reason recorded, no post.md', () => {
@@ -302,8 +341,10 @@ describe('blog-draft.sh', () => {
 
   it.each([
     ['claude non-zero', 'fail', {}],
-    ['missing post.md', 'nopost', {}],
-    ['malformed frontmatter', 'badfm', {}],
+    ['malformed JSON', 'malformed', {}],
+    ['no JSON in the reply', 'nojson', {}],
+    ['bad slug', 'badslug', {}],
+    ['another subject\'s screenshot', 'foreignimage', {}],
     ['readability failure', 'drafted', { FAKE_READABILITY_RC: '1' }],
   ])('error: %s -> non-zero exit and error result.json', (_n, mode, extra) => {
     const r = run(mode, undefined, extra);

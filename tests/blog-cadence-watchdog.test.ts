@@ -26,7 +26,6 @@ describe('blog-cadence-watchdog.sh structure', () => {
   });
 
   it('has no inline seed/push/verify code or inline publishing prompt left', () => {
-    // the scan-only prompt legitimately says "Do NOT run git add…", so match command usage
     expect(script).not.toMatch(/^\s*(?:\w+="?\$\()?git (push|commit|add|rebase)\b/m);
     for (const gone of [
       'SEED_RESULT',
@@ -38,12 +37,8 @@ describe('blog-cadence-watchdog.sh structure', () => {
     }
   });
 
-  it('pins an explicit --model on every claude -p call', () => {
-    const claudeCalls = script.match(/claude -p[\s\S]*?--output-format text/g) ?? [];
-    expect(claudeCalls.length).toBeGreaterThan(0);
-    for (const call of claudeCalls) {
-      expect(call).toMatch(/--model\s+\S+/);
-    }
+  it('makes no model call of its own (RULE-17: the only one is blog-draft.sh)', () => {
+    expect(script).not.toMatch(/^[^#]*\bclaude\s+(-p|--print)\b/m);
   });
 
   it('only lets BLOG_DRAFT_CMD / BLOG_SEED_CMD replace the entrypoints', () => {
@@ -92,7 +87,7 @@ describe('blog-cadence-watchdog.sh structure', () => {
     expect(script.match(/write_heartbeat\(\) \{[\s\S]*?\n\}/)![0]).toMatch(/HEARTBEAT_WRITTEN=1/);
   });
 
-  it('computes NEXT_SLOT from the cadence gate (fail closed) and scans only while it is in the future', () => {
+  it('computes NEXT_SLOT from the cadence gate (fail closed) and publishes nothing while it is in the future', () => {
     const invocation = script.indexOf('pnpm tsx scripts/blog-cadence-gate.ts next-slot');
     expect(invocation).toBeGreaterThan(script.indexOf('GAP_DAYS=$(( (NOW_EPOCH - PUB_EPOCH)'));
     expect(invocation).toBeLessThan(script.indexOf('--out "$BUNDLE_DIR"'));
@@ -100,17 +95,16 @@ describe('blog-cadence-watchdog.sh structure', () => {
     const compare = script.indexOf('NEXT_SLOT_EPOCH="$(date -d "$NEXT_SLOT" +%s)"');
     expect(compare).toBeGreaterThan(script.indexOf('PUBLISH_DUE="$(publish_due_status'));
     expect(compare).toBeLessThan(script.indexOf('idempotent per day'));
-    expect(script.slice(compare, compare + 400)).toMatch(/NOW_EPOCH < NEXT_SLOT_EPOCH[\s\S]*run_scan_only/);
+    expect(script.slice(compare, compare + 400)).toMatch(/NOW_EPOCH < NEXT_SLOT_EPOCH[\s\S]*finish_no_publish/);
   });
 
-  it('scans daily (run_scan_only) before and independent of the publish-due decision, including on the same-day lock', () => {
-    expect(script).toMatch(/run_scan_only\(\) \{/);
+  it('ends a no-publish day through finish_no_publish, including on the same-day lock', () => {
+    expect(script).toMatch(/finish_no_publish\(\) \{/);
     const lockBlock = script.slice(script.indexOf('LAST_RUN_DATE="$(cut'), script.indexOf('LAST_RUN_DATE="$(cut') + 400);
-    expect(lockBlock).toMatch(/run_scan_only/);
+    expect(lockBlock).toMatch(/finish_no_publish/);
   });
 
-  it('keeps scan_every_days and the lower-bound target_gap_days parse', () => {
-    expect(script).toMatch(/scan_every_days is not 1/);
+  it('keeps the lower-bound target_gap_days parse', () => {
     expect(script).toMatch(/LOWER_BOUND="\$\(grep -m1 'target_gap_days:' "\$CONFIG_FILE" \| grep -oP '\\\[\\K\\d\+'\)"/);
     const config = readFileSync(join(ROOT, '.claude/skills/blog-from-git/blog.config.yaml'), 'utf-8');
     expect(config.match(/target_gap_days:.*/)![0]).toMatch(/\[3,\s*4\]/);
@@ -217,7 +211,6 @@ describe('blog-cadence-watchdog.sh execution (fake blog-draft.sh / blog-seed.sh)
       curl: `#!/bin/sh\necho '[{"slug":"old","published_at":"${old}"}]'\n`,
       pnpm: `#!/bin/sh\necho 2020-01-01T00:00:00Z\n`,
       npx: `#!/bin/sh\nexit 0\n`,
-      claude: `#!/bin/sh\necho "SCAN_RESULT: nothing"\n`,
     };
     for (const [name, body] of Object.entries(fakes)) {
       writeFileSync(join(bin, name), body);

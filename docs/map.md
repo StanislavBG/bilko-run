@@ -31,6 +31,7 @@ Use the `bilko-host` MCP; do not hand-edit this repo.
 - `~/Projects/Bilko/docs/secrets-rotation.md`: secrets and how to rotate them.
 - `~/Projects/Bilko/docs/identity-boundary.md`: the repo is public; what must never be committed.
 - `~/Projects/Bilko/docs/publishing-contract.md`: publishing npm packages (host-kit and others).
+- `~/Projects/Bilko/docs/model-calls.md`: every `claude -p` call site and the RULE-17 exception list.
 
 ## 3. Change bilko.run's own pages or blog
 

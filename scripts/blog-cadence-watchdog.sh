@@ -6,8 +6,9 @@
 # 36 days on 2026-08-29, then 15 days again on 2026-09-11 because the
 # original version of this script hard-stopped at a human approval gate).
 #
-# SCAN vs PUBLISH: scanning (phases 1-2 of blog-from-git) runs every day,
-# unconditionally (cadence.scan_every_days). Publishing is gated on the LOWER
+# NO MODEL CALL HERE (Portfolio RULE-17, docs/model-calls.md): this script is
+# plain code end to end. The only model call it reaches is blog-draft.sh's.
+# Publishing is gated on the LOWER
 # bound of cadence.target_gap_days (3) — a post is "due" once the live gap
 # reaches 3 days, not 4. The upper bound (4) stays reserved for the
 # over-cadence/stall heartbeat classification. A due post's subject is also
@@ -24,7 +25,7 @@
 # gate.ts next-slot reads the actual seeded rows (not /api/blog) and returns
 # the true next-allowed-slot; this script checks it on every run, BEFORE the
 # existing live-gap PUBLISH_DUE decision gets to invoke anything, and fails
-# CLOSED (scan-only, no publish) if the gate is unavailable.
+# CLOSED (no publish) if the gate is unavailable.
 #
 # TRIGGER — this script runs once a day from its daily trigger; keep it to
 # one trigger only. A trigger on this machine fires only while it is powered
@@ -183,23 +184,6 @@ if [[ -z "$LOWER_BOUND" || -z "$UPPER_BOUND" || -z "$CATCHUP_TRIGGER" ]]; then
   exit 1
 fi
 
-# scan_every_days declares that scanning is daily and independent of whether a
-# post is due — this script's own scan cadence is hard-wired to whatever
-# triggers it (its daily trigger), not to a value read here. Parse it anyway
-# and FATAL if it ever drifts from 1, so a future edit to this key does not
-# silently stop meaning what it says.
-SCAN_EVERY_DAYS="$(grep -m1 'scan_every_days:' "$CONFIG_FILE" | grep -oP 'scan_every_days:\s*\K\d+')"
-if [[ -z "$SCAN_EVERY_DAYS" ]]; then
-  echo "[blog-cadence-watchdog] FATAL: could not parse scan_every_days from $CONFIG_FILE" >&2
-  write_heartbeat "error: could not parse scan_every_days"
-  exit 1
-fi
-if [[ "$SCAN_EVERY_DAYS" != "1" ]]; then
-  echo "[blog-cadence-watchdog] FATAL: scan_every_days=$SCAN_EVERY_DAYS in $CONFIG_FILE, but this script's daily scan is driven by its daily trigger, not by this value — a value other than 1 would silently misrepresent the real cadence" >&2
-  write_heartbeat "error: scan_every_days is not 1, but the scan trigger is hard-wired to daily"
-  exit 1
-fi
-
 # --- read the owner's autonomy control surface from the config file ---
 # autonomous_publish is the master kill switch (blog.config.yaml autonomy
 # block): true runs the full pipeline through phase 7 (seed + push); false
@@ -292,7 +276,7 @@ echo "[blog-cadence-watchdog] $TODAY (PT): newest live post=$NEWEST_PUBLISHED_AT
 # --- hard minimum gap floor, from the code-enforced cadence gate, never
 # /api/blog (see header comment: future-scheduled seeded posts are invisible
 # there). Fail CLOSED: any failure here stops before any publish claude -p
-# call gets a chance to run — not even a scan-only decision is based on a
+# call gets a chance to run — not even a no-publish decision is based on a
 # value this script could not validate. ---
 NEXT_SLOT_ERR="$(mktemp)"
 set +e
@@ -308,64 +292,39 @@ if [[ $NEXT_SLOT_RC -ne 0 || ! "$NEXT_SLOT" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]]; 
 fi
 echo "[blog-cadence-watchdog] next_slot=$NEXT_SLOT"
 
-# Scanning (phases 1-2 of the blog-from-git skill) runs every day, independent
-# of whether a post is due to publish — cadence.scan_every_days in
-# blog.config.yaml. Only the PUBLISH decision below is gated on the gap.
-run_scan_only() {
+# No post is due today: record the reason in the heartbeat and stop. Plain
+# code only — no model call (docs/model-calls.md).
+finish_no_publish() {
   local reason="$1"
-  local scan_prompt="You are running unattended, triggered by a daily cadence watchdog (scripts/blog-cadence-watchdog.sh). $reason blog.config.yaml's cadence.scan_every_days requires a scan every day, independent of whether a post is due to publish.
-
-Follow the blog-from-git skill (.claude/skills/blog-from-git/SKILL.md) but run PHASES 1-2 ONLY: 1 Rotation (read rotation.md + blog-ledger.md) and 2 Scan (scan.md — gh, not local working trees, for pushed repos; local reconciliation for unpushed/no-remote repos per the ledger's watchlist).
-
-Do NOT draft, seed, or publish anything this run. Do NOT create any file under .claude/skills/blog-from-git/drafts/. Do NOT create or edit any file under content/blog/ or blog-ledger.md. Do NOT run git add, git commit, or git push.
-
-When done, print exactly one line summarizing what changed since the last scan (repos touched, notable commits), prefixed with 'SCAN_RESULT: ', and nothing else after it."
-
-  set +e
-  local scan_output
-  scan_output="$(timeout 600 claude -p "$scan_prompt" \
-    --model claude-sonnet-5 \
-    --dangerously-skip-permissions \
-    --output-format text 2>&1)"
-  local scan_rc=$?
-  set -e
-  echo "$scan_output"
-
-  if [[ $scan_rc -ne 0 ]]; then
-    echo "[blog-cadence-watchdog] daily scan claude -p exited $scan_rc (timed out or errored)" >&2
-    write_heartbeat "error: daily scan claude -p exited $scan_rc gap=${GAP_DAYS}d"
-    exit "$scan_rc"
-  fi
-
-  write_heartbeat "ok: gap=${GAP_DAYS}d scan complete no publish action"
-  echo "[blog-cadence-watchdog] done — daily scan complete, no action"
+  echo "[blog-cadence-watchdog] $reason"
+  write_heartbeat "ok: gap=${GAP_DAYS}d no publish action"
+  echo "[blog-cadence-watchdog] done — no publish action"
   exit 0
 }
 
 PUBLISH_DUE="$(publish_due_status "$GAP_DAYS" "$LOWER_BOUND")"
 if [[ "$PUBLISH_DUE" != "due" ]]; then
-  run_scan_only "The bilko.run blog's live publishing gap is ${GAP_DAYS} day(s), within the ${LOWER_BOUND}-day cadence target (not yet due to publish)."
+  finish_no_publish "live publishing gap ${GAP_DAYS}d is within the ${LOWER_BOUND}-day cadence target (not yet due)"
 fi
 
 # --- hard minimum gap floor: even when the live /api/blog gap says a post is
 # due, a post already seeded for a future date can push the true next-allowed
-# slot later than today — scan only until NEXT_SLOT actually arrives. This
+# slot later than today — no publish until NEXT_SLOT actually arrives. This
 # check runs even though PUBLISH_DUE said "due" above; that live gap cannot
 # see a future-scheduled seeded post, so it is not authoritative on its own. ---
 NEXT_SLOT_EPOCH="$(date -d "$NEXT_SLOT" +%s)"
 if (( NOW_EPOCH < NEXT_SLOT_EPOCH )); then
-  run_scan_only "The cadence gate's hard minimum gap (scripts/blog-cadence-gate.ts) puts the next allowed publish slot at ${NEXT_SLOT}, which is still in the future."
+  finish_no_publish "cadence gate puts the next allowed publish slot at ${NEXT_SLOT}, still in the future"
 fi
 
 # --- idempotent per day: a second run on the same day never seeds a second
 # post (guards against double-PUBLISHING), but it must NOT short-circuit the
-# whole run — a post is due, so today's scan still runs via run_scan_only. ---
+# whole run's heartbeat — it ends through finish_no_publish. ---
 mkdir -p "$DRAFTS_DIR"
 if [[ -f "$STATE_FILE" ]]; then
   LAST_RUN_DATE="$(cut -d' ' -f1 "$STATE_FILE" 2>/dev/null || true)"
   if [[ "$LAST_RUN_DATE" == "$TODAY" ]]; then
-    echo "[blog-cadence-watchdog] already drafted/published today per $STATE_FILE — scanning only"
-    run_scan_only "The bilko.run blog's live publishing gap is ${GAP_DAYS} day(s) and a post is due, but this machine already ran today's publish attempt ($STATE_FILE)."
+    finish_no_publish "already drafted/published today per $STATE_FILE"
   fi
 fi
 

@@ -91,13 +91,6 @@ grounding:                  # WHAT git/commit history is FOR in this pipeline �
     give it a standalone post with an invented "how to use it."
 
 cadence:
-  scan_every_days: 1              # SCANNING IS DAILY AND INDEPENDENT OF WHETHER A POST IS DUE —
-                                   # the watchdog runs phases 1-2 (Rotation, Scan) every day
-                                   # regardless of the publish gap; only phases 6-7 (Approve, Seed)
-                                   # are gated on target_gap_days below. The watchdog's own daily
-                                   # trigger sets the real scan cadence, not this value;
-                                   # blog-cadence-watchdog.sh FATALs if this ever drifts
-                                   # from 1, so the two stay honest with each other.
   target_gap_days: [3, 4]        # owner policy: publish every 3-4 days. LOWER bound (3) gates "a
                                   # post is due" for publishing; UPPER bound (4) is the stall
                                   # threshold — the over-cadence/stall heartbeat classification

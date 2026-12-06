@@ -44,6 +44,7 @@ const env = process.env;
 const argv = process.argv.slice(2);
 fs.writeFileSync(env.FAKE_DIR + '/claude-args.json', JSON.stringify(argv));
 fs.writeFileSync(env.FAKE_DIR + '/claude-args.txt', argv.join(' '));
+fs.appendFileSync(env.FAKE_DIR + '/claude-calls.log', argv[argv.indexOf('-p') + 1].slice(0, 60).replace(/\\n/g, ' ') + '\\n');
 const mi = argv.indexOf('--model');
 if (argv[mi + 1] !== 'claude-sonnet-5') { process.stderr.write('no model pin'); process.exit(9); }
 const mode = env.FAKE_MODE;
@@ -83,6 +84,11 @@ case "$2" in
     for n in $(grep -o '"name":"[^"]*"' "$shots" | sed 's/"name":"//; s/"$//'); do printf 'jpg' > "$outd/$n.jpg"; done
     exit 0 ;;
 esac
+# FAKE_READABILITY_SEQ: space-separated exit codes, one per readability run (default 0).
+if [ -n "$FAKE_READABILITY_SEQ" ]; then
+  n=$(cat "$FAKE_DIR/readability-n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$FAKE_DIR/readability-n"
+  rc=$(echo "$FAKE_READABILITY_SEQ" | cut -d' ' -f"$n"); echo "report: run $n long sentences"; exit "\${rc:-0}"
+fi
 exit "\${FAKE_READABILITY_RC:-0}"
 `;
 
@@ -351,6 +357,63 @@ describe('blog-draft.sh', () => {
     expect(r.status).toBe(1);
     expect(result().status).toBe('error');
     expect(result().error).toBeTruthy();
+  });
+
+  const calls = () => existsSync(join(fake, 'claude-calls.log'))
+    ? readFileSync(join(fake, 'claude-calls.log'), 'utf8').trim().split('\n') : [];
+  const spoolSteps = () => readFileSync(join(tmp, 'spool.jsonl'), 'utf8').trim().split('\n')
+    .map((l) => JSON.stringify(JSON.parse(l))).map((l) => (l.match(/"step":"([^"]+)"/) ?? [])[1]);
+
+  it('readability passes first time: one call, drafted', () => {
+    const r = run('drafted', undefined, { FAKE_READABILITY_SEQ: '0' });
+    expect(r.status).toBe(0);
+    expect(result().status).toBe('drafted');
+    expect(calls()).toHaveLength(1);
+  });
+
+  it('readability fails then passes: one rewrite call (draft-rewrite), drafted', () => {
+    const r = run('drafted', undefined, { FAKE_READABILITY_SEQ: '1 0' });
+    expect(r.status).toBe(0);
+    expect(result()).toMatchObject({ status: 'drafted', slug: 'shipped-it', project: 'public-one' });
+    expect(calls()).toHaveLength(2);
+    expect(calls()[1]).toContain('You are rewriting');
+    expect(spoolSteps()).toEqual(['draft', 'draft-rewrite']);
+    const argv: string[] = JSON.parse(readFileSync(join(fake, 'claude-args.json'), 'utf8'));
+    expect(argv[argv.indexOf('--tools') + 1]).toBe('');
+    expect(argv[argv.indexOf('--model') + 1]).toBe('claude-sonnet-5');
+    expect(argv[argv.indexOf('-p') + 1]).toContain('report: run 1 long sentences');
+    expect(argv[argv.indexOf('-p') + 1]).toContain('Body text.');
+  });
+
+  it('readability fails twice: two calls, error with the report', () => {
+    const r = run('drafted', undefined, { FAKE_READABILITY_SEQ: '1 1' });
+    expect(r.status).toBe(1);
+    expect(result().status).toBe('error');
+    expect(result().error).toContain('report: run 2 long sentences');
+    expect(calls()).toHaveLength(2);
+  });
+
+  it.each(['fail', 'malformed', 'nonpublic'])('%s: error with no rewrite call', (mode) => {
+    const r = run(mode, undefined, { FAKE_READABILITY_SEQ: '1 1' });
+    expect(r.status).toBe(1);
+    expect(calls()).toHaveLength(1);
+  });
+
+  it('the prompt from the real skill files carries ground.md and only the Mode decision section, under the cap', () => {
+    const gatherFile = join(tmp, 'gather.json');
+    writeFileSync(gatherFile, '{"subjects":[]}');
+    writeFileSync(join(tmp, 'c.json'), JSON.stringify({ ...CONTEXT, brief: BRIEF }));
+    const r = spawnSync('bash', ['-c', 'source "$1" && bp_draft_prompt "$2" "$3" 2026-10-13T15:00:00Z "{}" "$4"', '_',
+      join(ROOT, 'scripts/blog-pipeline-lib.sh'), gatherFile, SLOT, join(tmp, 'c.json')], { encoding: 'utf8' });
+    expect(r.status).toBe(0);
+    const ground = readFileSync(join(ROOT, '.claude/skills/blog-from-git/ground.md'), 'utf8').trim();
+    expect(r.stdout).toContain(ground);
+    expect(r.stdout).toContain('SKILL.md mode table, quoted below');
+    expect(r.stdout).toContain('## Mode decision');
+    expect(r.stdout).toContain('**Focused**');
+    expect(r.stdout).not.toContain('## Final self-check');
+    expect(r.stdout).not.toContain('## The pipeline');
+    expect(Buffer.byteLength(r.stdout)).toBeLessThan(120000);
   });
 
   it('error: names the missing binary', () => {

@@ -8,6 +8,8 @@
 #   3 one pinned, no-tool claude call (a Session Manager Task via scripts/claude-task.ts) answers JSON.
 #   4 scripts/blog-draft-gather.ts apply: re-checks the subject against the candidates and writes
 #     post.md and images/ from the reply; then the post shape, subject and readability checks run.
+#   5 on a readability failure only: one more no-tool call (step draft-rewrite) with the post and the
+#     checker's report; its reply is applied and every check re-runs. A second failure is an error.
 # Writes ONLY into <abs_dir>:
 #   result.json  {"status":"drafted","slug","title","excerpt","category","project"}
 #                {"status":"skipped","reason"} | {"status":"error","error"}
@@ -146,10 +148,30 @@ elif [[ $CLAUDE_RC -ne 0 ]]; then
   fail "claude exited with status $CLAUDE_RC"
 fi
 
-APPLY_OUT="$(timeout "$READABILITY_TIMEOUT" npx tsx scripts/blog-draft-gather.ts apply \
-  --reply "$REPLY" --subjects "$ART/subjects.json" --gather "$GATHER_DIR" --out "$OUT" 2> "$ART/apply-stderr.txt")"
+# apply_reply <reply.json> — writes post.md from a reply. Exit 3 = the model skipped.
+apply_reply() {
+  APPLY_OUT="$(timeout "$READABILITY_TIMEOUT" npx tsx scripts/blog-draft-gather.ts apply \
+    --reply "$1" --subjects "$ART/subjects.json" --gather "$GATHER_DIR" --out "$OUT" 2> "$ART/apply-stderr.txt")"
+  local rc=$?
+  cat "$ART/apply-stderr.txt" >&2
+  return $rc
+}
+
+# check_post — post shape and subject (fail on either), then readability: returns its exit code,
+# with its output in $ART/readability.txt.
+check_post() {
+  local reason
+  reason="$(bp_validate_post "$OUT/post.md" "$OUT")" || fail "malformed post.md: $reason"
+  PROJECT="$(timeout "$READABILITY_TIMEOUT" npx tsx scripts/blog-subjects.ts check --post "$OUT/post.md" "${SUBJECT_ARGS[@]}" 2>&1)" \
+    || fail "subject refused: $PROJECT"
+  timeout "$READABILITY_TIMEOUT" npx tsx scripts/blog-readability.ts "$OUT/post.md" > "$ART/readability.txt" 2>&1
+  local rc=$?
+  cat "$ART/readability.txt" >&2
+  return $rc
+}
+
+apply_reply "$REPLY"
 RC=$?
-cat "$ART/apply-stderr.txt" >&2
 if [[ $RC -eq 3 ]]; then
   printf '{"status":"skipped","reason":"%s"}\n' "$(bp_json_escape "${APPLY_OUT:-nothing worth writing}")" > "$OUT/result.json"
   echo "[blog-draft] skipped: ${APPLY_OUT:-nothing worth writing}"
@@ -157,13 +179,40 @@ if [[ $RC -eq 3 ]]; then
 fi
 [[ $RC -eq 0 ]] || fail "bad model reply: $APPLY_OUT"
 
-REASON="$(bp_validate_post "$OUT/post.md" "$OUT")" || fail "malformed post.md: $REASON"
-PROJECT="$(timeout "$READABILITY_TIMEOUT" npx tsx scripts/blog-subjects.ts check --post "$OUT/post.md" "${SUBJECT_ARGS[@]}" 2>&1)" \
-  || fail "subject refused: $PROJECT"
-
-timeout "$READABILITY_TIMEOUT" npx tsx scripts/blog-readability.ts "$OUT/post.md" >&2
+check_post
 RC=$?
-[[ $RC -eq 0 ]] || fail "readability check failed (exit $RC)"
+if [[ $RC -ne 0 ]]; then
+  # Plain code decides: one rewrite call on a readability failure, never more (Portfolio RULE-17).
+  echo "[blog-draft] readability check failed (exit $RC) — one rewrite call"
+  REWRITE_PROMPT="$(bp_rewrite_prompt "$OUT/post.md" "$ART/readability.txt")" || fail "could not build the rewrite prompt"
+  (( $(printf '%s' "$REWRITE_PROMPT" | wc -c) <= MAX_PROMPT_BYTES )) || fail "rewrite prompt is over $MAX_PROMPT_BYTES bytes"
+  REWRITE_REPLY="$ART/rewrite-reply.json"
+  timeout "$((CLAUDE_TIMEOUT + 720))" npx tsx scripts/claude-task.ts \
+    --pipeline blog_publish --step draft-rewrite --agent "$BP_CLAUDE_AGENT" \
+    --timeout "$CLAUDE_TIMEOUT" --cwd "$REPO_ROOT" -- \
+    -p "$REWRITE_PROMPT" \
+    --model "$BP_CLAUDE_MODEL" \
+    --tools "" \
+    --max-turns 1 \
+    --output-format json > "$REWRITE_REPLY" 2> "$ART/rewrite-stderr.txt"
+  CLAUDE_RC=$?
+  cat "$ART/rewrite-stderr.txt" >&2
+  [[ "$(guard_snapshot)" == "$BEFORE" ]] \
+    || fail "guarded paths changed during the run (content/blog, public/blog-images, blog-ledger.md, drafts/, or git history/index)"
+  if [[ $CLAUDE_RC -eq 124 ]]; then
+    fail "rewrite claude timed out after ${CLAUDE_TIMEOUT}s"
+  elif [[ $CLAUDE_RC -ne 0 ]]; then
+    fail "rewrite claude exited with status $CLAUDE_RC"
+  fi
+  apply_reply "$REWRITE_REPLY"
+  RC=$?
+  [[ $RC -eq 0 ]] || fail "bad rewrite reply: ${APPLY_OUT:-skipped}"
+  check_post
+  RC=$?
+  if [[ $RC -ne 0 ]]; then
+    fail "readability check failed after one rewrite (exit $RC): $(tail -c 4000 "$ART/readability.txt")"
+  fi
+fi
 
 jq -c --arg p "$PROJECT" '{status: "drafted", slug, title, excerpt, category, project: $p}' "$ART/draft-meta.json" > "$OUT/result.json.tmp" \
   && mv "$OUT/result.json.tmp" "$OUT/result.json" || fail "could not write result.json"

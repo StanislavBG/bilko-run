@@ -119,7 +119,7 @@ bp_draft_prompt() {
       brief_note="
 
 OWNER-COMMISSIONED POST: the draft context has a brief object, so this slot is an owner-commissioned post about ${brief_project}. The brief (the \"brief\" key in the scan input) sets the mode, the angle and the scan range; blog.config.yaml's truth rules, the subject rule and the readability policy still apply.
-- Mode: Focused (the SKILL.md mode table), on brief.project. Set \"project\": \"${brief_project}\"; scripts/blog-draft.sh refuses a post about any other project.
+- Mode: Focused (the SKILL.md mode table, quoted below under \"SKILL.md ## Mode decision\"), on brief.project. Set \"project\": \"${brief_project}\"; scripts/blog-draft.sh refuses a post about any other project.
 - Angle: take it from brief.angle.
 - Scan range: the scan input already holds brief.sources' range for ${brief_project}; take it from brief.sources, not from the date of the last post.
 - Facts: brief.facts are leads, not sources. Verify each one against the scan input before you use it, and leave out any you cannot verify.
@@ -147,6 +147,42 @@ If no candidate is worth writing about, do not invent a post: {"status":"skipped
 
 --- voice.md ---
 $(cat "$skill/voice.md")
+
+--- ground.md ---
+$(cat "$skill/ground.md")
+
+--- SKILL.md ## Mode decision ---
+$(bp_skill_section "$skill/SKILL.md" "## Mode decision")
+
+--- blog.config.yaml ---
+$(cat "$skill/blog.config.yaml")
+PROMPT
+}
+
+# bp_skill_section <file> <heading prefix> — one "## " section of a markdown file: the first line
+# starting with the prefix through the line before the next "## " heading. Plain code, no model.
+bp_skill_section() {
+  awk -v h="$2" 'index($0, h) == 1 { on = 1; print; next } on && /^## / { exit } on { print }' "$1"
+}
+
+# bp_rewrite_prompt <post.md> <readability_report> — the one-turn, no-tool rewrite prompt after a
+# readability failure. scripts/blog-draft.sh decides whether it runs and caps it at one call.
+bp_rewrite_prompt() {
+  local post="$1" report="$2" skill="$BP_LIB_DIR/../.claude/skills/blog-from-git"
+  cat <<PROMPT
+You are rewriting one bilko.run blog post draft for Burrow's blog drafter (scripts/blog-draft.sh). There is NO human present and you have NO tools: everything you may use is in this message.
+
+The draft below failed scripts/blog-readability.ts. Rewrite it so it passes: fix every problem the report names (shorter sentences, plainer words, no blocked jargon or marketing words, full https:// links). Keep every fact, link and image reference; add no new facts. Keep the same slug, project and category.
+
+REPLY FORMAT: answer with ONE JSON object and nothing else (no prose, no code fence):
+{"status":"drafted","slug":"<same slug>","title":"...","excerpt":"<one sentence>","category":"<same category>","project":"<same project>","body":"<markdown body, no frontmatter>","images":[]}
+Leave "images" empty: the body below already places its images; keep those image lines as they are.
+
+--- readability report ---
+$(cat "$report")
+
+--- draft post.md ---
+$(cat "$post")
 
 --- blog.config.yaml ---
 $(cat "$skill/blog.config.yaml")

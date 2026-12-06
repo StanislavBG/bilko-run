@@ -28,9 +28,10 @@ export const CHANNELS_RADAR: readonly { name: string; sub: string; href: string 
   { name: 'LinkedIn', sub: '/in/bilko-bibitkov', href: 'https://www.linkedin.com/in/bilko-bibitkov-403391412/' },
 ];
 
-const MAX_PROJECTS = 8;
+// MAX_PROJECTS must stay >= the public project count, or the home radar drops public projects.
+export const MAX_PROJECTS = 12;
 const MAX_POSTS = 5;
-const DIST_PROJECTS = [210, 140, 225, 120, 200, 150, 230, 170];
+const DIST_PROJECTS = [210, 140, 225, 120, 200, 150, 230, 170, 215, 130, 190, 160];
 const DIST_POSTS = [150, 215, 120, 200, 170];
 const DIST_CHANNELS = [180, 130, 210];
 const CENTRE = 260;

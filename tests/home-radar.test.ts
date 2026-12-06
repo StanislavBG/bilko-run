@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   RADAR_SECTORS, FLIP_DESTS, CHANNELS_RADAR, buildRadarItems, angDiff,
-  sectorIndexAt, stepSweep, isLit, radarSize,
+  sectorIndexAt, stepSweep, isLit, radarSize, MAX_PROJECTS,
 } from '../src/data/homeRadar.js';
 import { PUBLIC_CARDS } from '../src/data/projectsView.js';
 
@@ -14,11 +14,17 @@ const posts = Array.from({ length: 7 }, (_, i) => ({ slug: `post-${i}`, title: `
 
 describe('buildRadarItems', () => {
   const { items, counts } = buildRadarItems({ projects, posts });
-  it('caps each sector', () => {
-    expect(items.filter(i => i.sec === 0)).toHaveLength(8);
+  it('caps each sector (projects 12, posts 5, channels 3)', () => {
+    expect(items.filter(i => i.sec === 0)).toHaveLength(12);
     expect(items.filter(i => i.sec === 1)).toHaveLength(5);
     expect(items.filter(i => i.sec === 2)).toHaveLength(3);
     expect(counts).toEqual(['12 live', 'Weekly logs', 'Open inbox']);
+  });
+  it('shows every public project', () => {
+    expect(PUBLIC_CARDS.length).toBeLessThanOrEqual(MAX_PROJECTS);
+    const blips = buildRadarItems({ projects: PUBLIC_CARDS, posts: [] }).items.filter(i => i.sec === 0);
+    expect(blips).toHaveLength(PUBLIC_CARDS.length);
+    for (const c of PUBLIC_CARDS) expect(blips.find(b => b.id === `project-${c.slug}`)?.href).toBeTruthy();
   });
   it('keeps bearings in sector and points inside the dial', () => {
     for (const it of items) {

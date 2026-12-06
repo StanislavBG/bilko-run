@@ -6,8 +6,10 @@ BP_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=blog-watchdog-env.sh
 source "$BP_LIB_DIR/blog-watchdog-env.sh"
 
-# Same model as blog-cadence-watchdog.sh's `claude -p` call.
+# Pinned model for the draft (runs through scripts/claude-task.ts).
 BP_CLAUDE_MODEL="claude-sonnet-5"
+# Session Manager persona for the draft Task; its model must equal BP_CLAUDE_MODEL.
+BP_CLAUDE_AGENT="bilko-blog-drafter"
 
 BP_DRAFT_REQUIRED_BINARIES=(claude git jq npx pnpm timeout)
 BP_SEED_REQUIRED_BINARIES=(awk curl flock git jq node npx pnpm timeout)

@@ -2,7 +2,7 @@
 # Usage: bash scripts/blog-draft.sh --out <abs_dir> --slot <ISO-8601 UTC>
 #
 # Entrypoint for Burrow's blog drafter. Runs blog-from-git phases 1-5d in one pinned
-# `claude -p` call and writes ONLY into <abs_dir>:
+# claude call (a Session Manager Task via scripts/claude-task.ts) and writes ONLY into <abs_dir>:
 #   result.json  {"status":"drafted","slug","title","excerpt","category","project"}
 #                {"status":"skipped","reason"} | {"status":"error","error"}
 #   post.md      frontmatter (slug,title,excerpt,category,project) + markdown body
@@ -101,8 +101,13 @@ AUTHORED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 PROMPT="$(bp_draft_prompt "$OUT" "$SLOT" "$AUTHORED_AT" "$SUBJECTS" "${BLOG_DRAFT_CONTEXT:-}")" \
   || fail "could not build the draft prompt from ${BLOG_DRAFT_CONTEXT:-}"
 
-echo "[blog-draft] slot=$SLOT out=$OUT — invoking claude -p"
-CLAUDE_OUTPUT="$(timeout "$CLAUDE_TIMEOUT" claude -p "$PROMPT" \
+echo "[blog-draft] slot=$SLOT out=$OUT — invoking claude via Session Manager Tasks"
+# scripts/claude-task.ts owns the claude call (SM Task, or a direct run spooled for import);
+# it enforces CLAUDE_TIMEOUT itself (exit 124). The outer timeout only covers SM's slot wait.
+CLAUDE_OUTPUT="$(timeout "$((CLAUDE_TIMEOUT + 720))" npx tsx scripts/claude-task.ts \
+  --pipeline blog_publish --step draft --agent "$BP_CLAUDE_AGENT" \
+  --timeout "$CLAUDE_TIMEOUT" --cwd "$REPO_ROOT" -- \
+  -p "$PROMPT" \
   --model "$BP_CLAUDE_MODEL" \
   --dangerously-skip-permissions \
   --output-format text 2>&1)"

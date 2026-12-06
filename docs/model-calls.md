@@ -2,18 +2,34 @@
 
 Portfolio RULE-17 (script drives, model writes): plain code decides what to process, caps, timing, dedup, order and retries. A model is called only to write or judge, through one call site that sends it to Session Manager Tasks (`POST /admin/tasks`) with a pinned `--model`, as one turn, text in and JSON out, with no tools. A call that needs tools or several turns must be on the exception list below, with its reason.
 
+## The one call site
+
+`scripts/claude-task.ts` is the only code that launches the `claude` CLI. Callers pass their claude flags after `--`:
+
+```sh
+npx tsx scripts/claude-task.ts --pipeline <p> --step <s> --agent <persona> --timeout <sec> [--cwd <dir>] -- \
+  -p "<prompt>" --model <model> [--dangerously-skip-permissions] [--output-format text]
+```
+
+- No `--model`, or an empty one: exit 2, nothing runs.
+- Session Manager reachable: `POST /admin/tasks` with the prompt, cwd, the tool runtime (`skipPermissions`, `tools`, `allowedTools`, `maxTurns`, `outputFormat`) and `caller` `{pipeline, step}`. Session Manager takes the model from the persona named by `--agent`; that persona's `model` must be the pinned `--model`. The task's text result goes to stdout. Exit 0 ok, 124 timeout, any other non-zero is an error.
+- Session Manager unreachable (no `~/.claude/session-manager/admin-api.json`, or no connection), or `404` with `unknownRoute`: claude runs directly and one import record is appended to `data/sm-task-spool.jsonl` (gitignored). The next successful Task flushes it through `POST /admin/tasks/import`.
+- Every other Session Manager refusal (`403 tasks_disabled`, `404 unknown_agent`, `429 usage_held`, …) is an error. It is never bypassed with a direct run.
+
+Overrides for tests: `BILKO_SM_ADMIN_API` (discovery file) and `BILKO_SM_TASK_SPOOL` (spool file).
+
 ## Call sites
 
-The repo has one `claude -p` call site: `scripts/blog-draft.sh`. The server makes no model calls through the `claude` CLI. `scripts/blog-cadence-watchdog.sh` makes none of its own; it runs `blog-draft.sh`.
+| Caller | pipeline / step | Persona | Model | What plain code decides | What the model does |
+| --- | --- | --- | --- | --- | --- |
+| `scripts/blog-draft.sh` (run by Burrow `blog_publish`, `app/pipelines/blog_post/drafter.py`) | `blog_publish` / `draft` | `bilko-blog-drafter` | `claude-sonnet-5` | Slot, subject candidates and cooldown (`scripts/blog-subjects.ts`), timeout, guarded paths, post shape, subject check, readability gate, seeding (`scripts/blog-seed.sh`) | Scans the subject's git history, writes `post.md`, captures 0-3 screenshots, or answers skipped |
 
-| Call site | Caller | Model | What plain code decides | What the model does |
-| --- | --- | --- | --- | --- |
-| `scripts/blog-draft.sh` | Burrow `blog_publish` (`app/pipelines/blog_post/drafter.py`) | `BP_CLAUDE_MODEL` in `scripts/blog-pipeline-lib.sh` | Slot, subject candidates and cooldown (`scripts/blog-subjects.ts`), timeout, guarded paths, post shape, subject check, readability gate, seeding (`scripts/blog-seed.sh`) | Scans the subject's git history, writes `post.md`, captures 0-3 screenshots, or answers skipped |
+`scripts/blog-cadence-watchdog.sh` makes no model call of its own; it runs `blog-draft.sh`. The server makes no model calls through the `claude` CLI.
 
-The call does not yet go through Session Manager Tasks; it runs `claude -p` directly.
+The model and persona are set in `scripts/blog-pipeline-lib.sh` (`BP_CLAUDE_MODEL`, `BP_CLAUDE_AGENT`). The persona file is `.claude/agents/bilko-blog-drafter.md`; Session Manager reads only its `model` and `effort`.
 
 ## Exception list
 
 | Call site | Breaks | Reason |
 | --- | --- | --- |
-| `scripts/blog-draft.sh` | Uses tools (`gh`, file reads and writes, browser screenshots) over many turns | Drafting needs the subject's real git history and screenshots of the live app. Until plain code gathers those and passes them in as text, the model gathers them itself. |
+| `scripts/blog-draft.sh` | Uses tools (`gh`, file reads and writes, browser screenshots) over many turns, timeout 2400 s | Drafting needs the subject's real git history and screenshots of the live app. Until plain code gathers those and passes them in as text, the model gathers them itself. |

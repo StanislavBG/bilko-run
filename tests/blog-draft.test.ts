@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { writeTsxShim } from './helpers/tsx-node';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -74,11 +76,11 @@ describe('blog-draft.sh', () => {
     symlinkSync(process.execPath, join(fake, 'node'));
     realTsx = writeTsxShim(fake);
     writeFileSync(join(fake, 'claude'), FAKE_CLAUDE, { mode: 0o755 });
-    // npx stands in for `npx tsx scripts/blog-readability.ts`; blog-subjects.ts runs for real.
+    // npx stands in for `npx tsx scripts/blog-readability.ts`; blog-subjects.ts and claude-task.ts run for real.
     // pnpm only needs to resolve.
     writeFileSync(
       join(fake, 'npx'),
-      '#!/bin/sh\ncase "$2" in *blog-subjects.ts) shift; exec "$REAL_TSX" "$@" ;; esac\nexit "${FAKE_READABILITY_RC:-0}"\n',
+      '#!/bin/sh\ncase "$2" in *blog-subjects.ts|*claude-task.ts) shift; exec "$REAL_TSX" "$@" ;; esac\nexit "${FAKE_READABILITY_RC:-0}"\n',
       { mode: 0o755 },
     );
     writeFileSync(join(tmp, 'context.json'), JSON.stringify(CONTEXT));
@@ -90,10 +92,9 @@ describe('blog-draft.sh', () => {
     rmSync(join(DRAFTS, 'rogue.md'), { force: true });
   });
 
-  function run(mode: string, args: string[] = ['--out', out, '--slot', SLOT], extra: Record<string, string> = {}, withFake = true) {
-    return spawnSync(
-      'env',
-      [
+  // Default: no SM discovery file, so claude-task.ts runs the fake claude directly and spools.
+  const envArgs = (mode: string, extra: Record<string, string>, withFake: boolean) => [
+        '-i',
         '-i',
         `HOME=${tmp}`,
         `TMPDIR=${tmpdir()}`,
@@ -105,19 +106,97 @@ describe('blog-draft.sh', () => {
         `FAKE_DRAFTS=${DRAFTS}`,
         `REAL_TSX=${realTsx}`,
         `BLOG_DRAFT_CONTEXT=${join(tmp, 'context.json')}`,
+        `BILKO_SM_ADMIN_API=${join(tmp, 'admin-api.json')}`,
+        `BILKO_SM_TASK_SPOOL=${join(tmp, 'spool.jsonl')}`,
         ...Object.entries(extra).map(([k, v]) => `${k}=${v}`),
-        'bash',
-        SCRIPT,
-        ...args,
-      ],
-      { encoding: 'utf8', cwd: tmp },
-    );
+  ];
+  function run(mode: string, args: string[] = ['--out', out, '--slot', SLOT], extra: Record<string, string> = {}, withFake = true) {
+    return spawnSync('env', [...envArgs(mode, extra, withFake), 'bash', SCRIPT, ...args], { encoding: 'utf8', cwd: tmp });
+  }
+  function runAsync(mode: string) {
+    return new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
+      const child = spawn('env', [...envArgs(mode, {}, true), 'bash', SCRIPT, '--out', out, '--slot', SLOT], { cwd: tmp });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (d) => (stdout += d));
+      child.stderr.on('data', (d) => (stderr += d));
+      child.on('close', (status) => done({ status, stdout, stderr }));
+    });
   }
   const result = () => JSON.parse(readFileSync(join(out, 'result.json'), 'utf8'));
   const claudeArgs = () => readFileSync(join(fake, 'claude-args.txt'), 'utf8');
   const withBrief = (brief: unknown) =>
     writeFileSync(join(tmp, 'context.json'), JSON.stringify({ ...CONTEXT, brief }));
   const draftsListing = () => (existsSync(DRAFTS) ? readdirSync(DRAFTS).sort() : []);
+
+  const spooled = () => {
+    const p = join(tmp, 'spool.jsonl');
+    return existsSync(p) ? readFileSync(p, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+  };
+  let sm: Server | null = null;
+  afterEach(async () => {
+    if (sm) await new Promise((r) => sm!.close(r));
+    sm = null;
+  });
+  // A fake Session Manager: answers POST /admin/tasks with `reply`; on 200 ok it writes post.md
+  // the way the real run would, so the rest of blog-draft.sh runs unchanged.
+  async function fakeSm(reply: { status: number; body: Record<string, unknown> }) {
+    const tasks: any[] = [];
+    sm = createServer((req, res) => {
+      let raw = '';
+      req.on('data', (d) => (raw += d));
+      req.on('end', () => {
+        if (req.url === '/admin/tasks') {
+          tasks.push(JSON.parse(raw));
+          if (reply.status === 200) {
+            mkdirSync(join(out, 'images'), { recursive: true });
+            writeFileSync(join(out, 'post.md'), '---\nslug: shipped-it\ntitle: "We shipped it"\nexcerpt: A note.\ncategory: Product Update\nproject: public-one\n---\nBody text.\n\n![shot](/blog-images/shipped-it/home.jpg "Home")\n');
+            writeFileSync(join(out, 'images/home.jpg'), 'jpg');
+          }
+        }
+        res.writeHead(reply.status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(reply.body));
+      });
+    });
+    await new Promise<void>((r) => sm!.listen(0, '127.0.0.1', r));
+    writeFileSync(join(tmp, 'admin-api.json'), JSON.stringify({ port: (sm.address() as AddressInfo).port, token: 't' }));
+    return tasks;
+  }
+
+  it('SM ok: the draft runs as a Session Manager Task and claude is never launched', async () => {
+    const tasks = await fakeSm({ status: 200, body: { taskId: 't1', status: 'ok', exitCode: 0, stdout: 'DRAFT_RESULT: drafted' } });
+    const r = await runAsync('drafted');
+    expect(r.status).toBe(0);
+    expect(result()).toMatchObject({ status: 'drafted', slug: 'shipped-it', project: 'public-one' });
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).toMatchObject({
+      agent: 'bilko-blog-drafter',
+      timeoutSec: 2400,
+      caller: { pipeline: 'blog_publish', step: 'draft' },
+      runtime: { skipPermissions: true, outputFormat: 'text', cwd: ROOT },
+    });
+    expect(tasks[0].prompt).toContain('blog-from-git');
+    expect(existsSync(join(fake, 'claude-args.txt'))).toBe(false);
+    expect(spooled()).toHaveLength(0);
+  });
+
+  it('SM unreachable: claude runs directly and the run is spooled for import', () => {
+    const r = run('drafted');
+    expect(r.status).toBe(0);
+    expect(result().status).toBe('drafted');
+    const recs = spooled();
+    expect(recs).toHaveLength(1);
+    expect(recs[0]).toMatchObject({ model: 'claude-sonnet-5', caller: { pipeline: 'blog_publish', step: 'draft' }, status: 'ok' });
+  });
+
+  it('SM refusal: error result.json, no direct run, nothing spooled', async () => {
+    await fakeSm({ status: 429, body: { error: 'usage_held' } });
+    const r = await runAsync('drafted');
+    expect(r.status).toBe(1);
+    expect(result().status).toBe('error');
+    expect(existsSync(join(fake, 'claude-args.txt'))).toBe(false);
+    expect(spooled()).toHaveLength(0);
+  });
 
   it('drafts: exit 0, exact result.json, post.md and images, model pinned', () => {
     const before = draftsListing();

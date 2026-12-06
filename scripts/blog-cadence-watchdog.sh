@@ -62,7 +62,8 @@
 # POST-PUBLISH VERIFICATION — blog-seed.sh itself polls /api/blog until the
 # slug is live (exit 5 if it never shows up); this script only records that
 # outcome in the heartbeat, and re-runs the DAG pipeline check as a report-only
-# audit. WORST-CASE RUNTIME: blog-draft.sh (2400s) + blog-seed.sh (<=1440s).
+# audit on slugs that have DAG artifacts (interactive drafts under drafts/<slug>/;
+# blog-draft.sh's one-call drafts have none, and the heartbeat says so). WORST-CASE RUNTIME: blog-draft.sh (2400s) + blog-seed.sh (<=1440s).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -403,15 +404,20 @@ SEED_CMD=(bash scripts/blog-seed.sh)
 WORK_DIR="$(mktemp -d)"
 
 # Post-publish audit of the content DAG: re-runs the pipeline checker for each
-# seeded slug that has artifacts. Report-only — never reverts, rewrites, or
-# re-pushes anything. Args: <bundle_dir> <slug>... ; sets PIPELINE_FAILED_SLUGS.
+# seeded slug that has DAG artifacts. Report-only — never reverts, rewrites, or
+# re-pushes anything. Args: <bundle_dir> <slug>... ; sets PIPELINE_FAILED_SLUGS
+# and PIPELINE_UNCHECKED_SLUGS (no DAG artifacts, e.g. blog-draft.sh drafts).
 run_pipeline_audit() {
-  local bundle="$1" slug rc dir failed=()
+  local bundle="$1" slug rc dir failed=() unchecked=()
   shift
   for slug in "$@"; do
     dir="$bundle/artifacts/$slug"
     [[ -d "$dir" ]] || dir="$DRAFTS_DIR/$slug"
-    [[ -d "$dir" ]] || continue
+    if [[ ! -d "$dir" ]]; then
+      echo "[blog-cadence-watchdog] pipeline-check skipped for $slug: no DAG artifacts" >&2
+      unchecked+=("$slug")
+      continue
+    fi
     set +e
     timeout 120 npx tsx scripts/blog-pipeline-check.ts "$dir" "content/blog/$slug.md" >&2
     rc=$?
@@ -421,6 +427,7 @@ run_pipeline_audit() {
     fi
   done
   PIPELINE_FAILED_SLUGS="$(IFS=','; echo "${failed[*]:-}")"
+  PIPELINE_UNCHECKED_SLUGS="$(IFS=','; echo "${unchecked[*]:-}")"
 }
 
 # Runs blog-seed.sh on one bundle. Sets SEED_RC and SEED_STDOUT (its final JSON line;
@@ -463,7 +470,7 @@ finish_seeded() {
     echo "[blog-cadence-watchdog] pipeline-check failed for: $PIPELINE_FAILED_SLUGS — post stays published, flagging only" >&2
     write_heartbeat "warn: published slugs=$* url=${last_url:-unknown} pipeline-check failed slugs=$PIPELINE_FAILED_SLUGS"
   else
-    write_heartbeat "ok: published slugs=$* url=${last_url:-unknown}"
+    write_heartbeat "ok: published slugs=$* url=${last_url:-unknown}${PIPELINE_UNCHECKED_SLUGS:+ pipeline-check skipped (no DAG artifacts) slugs=$PIPELINE_UNCHECKED_SLUGS}"
   fi
   echo "[blog-cadence-watchdog] done — published: $*"
   exit 0

@@ -259,6 +259,7 @@ describe('blog-cadence-watchdog.sh execution (fake blog-draft.sh / blog-seed.sh)
     const bundle = draftCall.match(/--out (\S+)/)![1];
     expect(calls('seed-calls.txt')).toContain(`--bundle ${bundle}`);
     expect(heartbeat()).toMatch(/ ok: published slugs=shipped-it url=https:\/\/bilko\.run\/blog\/shipped-it/);
+    expect(heartbeat()).toMatch(/pipeline-check skipped \(no DAG artifacts\) slugs=shipped-it/);
     expect(existsSync(state())).toBe(true);
     expect(existsSync(bundle)).toBe(false); // temp dir cleaned up
   });

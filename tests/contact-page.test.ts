@@ -26,4 +26,11 @@ describe('ContactPage', () => {
   it('has no (soon) rows', () => {
     expect(html).not.toContain('(soon)');
   });
+
+  it('leads with the free consultation link to /book, before any other contact option, with no price', () => {
+    const a = row('contact-book-free');
+    expect(a).toContain('href="/book"');
+    expect(html.indexOf('data-track="contact-book-free"')).toBeLessThan(html.indexOf('data-track="contact-email"'));
+    expect(html).not.toMatch(/\$\d/);
+  });
 });

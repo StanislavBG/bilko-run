@@ -21,6 +21,17 @@ export function ContactPage() {
         lede="Real inboxes. No forms that disappear into nothing."
         what="Pick the channel that matches your message. Bilko reads everything, replies to most things within a week."
       />
+      <section className="pf-contact-book" aria-label="Free consultation" style={{ padding: '32px 0 8px' }}>
+        <Link className="pf-btn" data-track="contact-book-free" to="/book" style={{ fontSize: 18, padding: '14px 24px' }}>
+          Want to chat? Book a free consultation. →
+        </Link>
+        <p style={{ margin: '20px 0 8px', color: 'var(--pf-ink-3)' }}>The free hour helps with things like:</p>
+        <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.7 }}>
+          <li>Set up Claude Code agents for your project</li>
+          <li>Fix an MCP server that will not connect</li>
+          <li>Plan an agent workflow</li>
+        </ul>
+      </section>
       <div className="pf-contact">
         <div>
           <div className="pf-big">

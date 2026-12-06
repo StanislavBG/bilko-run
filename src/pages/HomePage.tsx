@@ -7,11 +7,13 @@ import {
 } from '../data/homeRadar.js';
 import { RadarDial } from '../components/home/RadarDial.js';
 import { FlipDestination, useBookFlip } from '../components/home/BookFlip.js';
+import { HOME_PRODUCTS, orderForHome } from '../data/homeProducts.js';
 import { trackFlow } from '../lib/telemetry.js';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import '../styles/home-radar.css';
 
 const API = import.meta.env.VITE_API_URL || '/api';
+const HOME_CARDS = orderForHome(PUBLIC_CARDS);
 const SPINE_LABELS = PUBLIC_CARDS.map(c => c.name);
 const SECTOR_KEYS = ['projects', 'blog', 'contact'] as const;
 const KEY_TO_SECTOR: Record<string, (typeof SECTOR_KEYS)[number]> = { '1': 'projects', '2': 'blog', '3': 'contact' };
@@ -39,7 +41,7 @@ export function HomePage() {
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
 
-  const { items, counts } = useMemo(() => buildRadarItems({ projects: PUBLIC_CARDS, posts }), [posts]);
+  const { items, counts } = useMemo(() => buildRadarItems({ projects: HOME_CARDS, posts }), [posts]);
   const si = lock ?? sweepSec;
   const sector = RADAR_SECTORS[si];
 
@@ -142,14 +144,23 @@ export function HomePage() {
           <p className="hr-lede">
             Small AI tools built in the open. Use the projects, read the build logs, send a message.
           </p>
-          <Link
-            to="/book"
-            className="hr-cta"
-            data-track="home-hire"
-            style={{ textDecoration: 'none', display: 'inline-block' }}
-          >
-            Book a free hour with Bilko
-          </Link>
+          <section className="hr-live" aria-label="Live products">
+            <span className="hr-live-eyebrow">Live now</span>
+            {HOME_PRODUCTS.map(p => {
+              const onClick = () => trackFlow('explore', 'home-product', { to: p.slug });
+              return (
+                <div key={p.slug} className="hr-live-row">
+                  <span className="hr-live-text">
+                    <span className="hr-live-name">{p.name}</span>
+                    <small className="hr-live-line">{p.line}</small>
+                  </span>
+                  {p.spa
+                    ? <Link to={p.href} className="hr-live-cta" data-track={p.track} onClick={onClick}>{p.cta}</Link>
+                    : <a href={p.href} className="hr-live-cta" data-track={p.track} onClick={onClick}>{p.cta}</a>}
+                </div>
+              );
+            })}
+          </section>
           <div className="hr-rows" onMouseLeave={() => setLock(null)}>
             {RADAR_SECTORS.map((s, i) => (
               <a

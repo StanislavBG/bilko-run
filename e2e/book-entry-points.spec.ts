@@ -19,7 +19,7 @@ async function mock(page: Page) {
 test('home hero link lands on /book', async ({ page }) => {
   await mock(page);
   await page.goto('/');
-  await page.locator('a[data-track="home-hire"]').click();
+  await page.locator('a[data-track="home-product-human-for-hire"]').click();
   await expect(page).toHaveURL(/\/book$/);
   await expect(page.getByRole('heading', { name: 'Pick a time' })).toBeVisible();
 });

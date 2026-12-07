@@ -1,118 +1,41 @@
 import type { FastifyInstance } from 'fastify';
-import { randomUUID } from 'node:crypto';
-import { cancelFreeHour, claimFreeHour, claimedStarts, hasFreeHour, rescheduleFreeHour } from '../services/service-bookings.js';
+import { cancelFreeHour, claimedStarts, hasFreeHour, rescheduleFreeHour } from '../services/service-bookings.js';
+import { EMAIL_RE, bookingNoticeEmail, organizerEmail, sendMail } from '../services/mailer.js';
 import {
-  EMAIL_RE, bookingConfirmationEmail, bookingNoticeEmail, organizerEmail, sendMail,
-} from '../services/mailer.js';
-import { parseTopicTags } from '../../shared/free-hour-topics.js';
+  bookFreeHour, findOpenFreeHourSlot, freeHourRateOk, rateOk, validateFreeHourInput,
+} from '../services/free-hour-booking.js';
 import { dbRun } from '../db.js';
 import { readSessionIds } from '../session-identity.js';
 import { internalFlag } from '../internal-traffic.js';
 import { SERVICE_SLOT_CONFIG, buildIcs, generateSlots } from '../../shared/service-slots.js';
 
 const PAGE = 'human-for-hire';
-const rateCounts = new Map<string, { count: number; windowStart: number }>();
-
-function rateOk(key: string, limit: number, windowMs: number): boolean {
-  const now = Date.now();
-  const entry = rateCounts.get(key);
-  if (!entry || now - entry.windowStart > windowMs) {
-    rateCounts.set(key, { count: 1, windowStart: now });
-    if (rateCounts.size > 5000) {
-      for (const [k, v] of rateCounts) if (now - v.windowStart > 3_600_000) rateCounts.delete(k);
-    }
-    return true;
-  }
-  entry.count += 1;
-  return entry.count <= limit;
-}
 
 export function registerFreeHourRoutes(app: FastifyInstance): void {
   app.post(`/api/services/${PAGE}/free-hour`, { bodyLimit: 8192 }, async (req, reply) => {
     reply.header('Cache-Control', 'private, no-store');
-    if (!rateOk(`free-hour:${req.ip}`, 6, 3_600_000)) return reply.status(429).send({ error: 'rate_limited' });
+    if (!freeHourRateOk(req.ip)) return reply.status(429).send({ error: 'rate_limited' });
 
     const b = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-    const email = typeof b.email === 'string' ? b.email.trim() : '';
-    const topic = b.topic === undefined || b.topic === null ? '' : b.topic;
-    const startMs = b.startMs;
-    if (
-      !email || email.length > 254 || !EMAIL_RE.test(email) ||
-      typeof topic !== 'string' || topic.trim().length > 2000 ||
-      (b.website !== undefined && b.website !== '') ||
-      typeof startMs !== 'number' || !Number.isSafeInteger(startMs)
-    ) {
-      return reply.status(400).send({ error: 'invalid' });
-    }
-    const tags = parseTopicTags(b.tags);
-    if (tags === null) return reply.status(400).send({ error: 'invalid' });
-    const topicText = topic.trim();
-
-    const config = SERVICE_SLOT_CONFIG[PAGE];
-    const now = Date.now();
-    const claimed = new Set(await claimedStarts(PAGE, now));
-    const slot = generateSlots(config, now).find((s) => s.startMs === startMs && !claimed.has(s.startMs));
-    if (!slot) return reply.status(409).send({ error: 'slot_unavailable' });
+    if (b.website !== undefined && b.website !== '') return reply.status(400).send({ error: 'invalid' });
 
     if ((req.query as { dryRun?: unknown }).dryRun === '1') {
-      if (await hasFreeHour(email)) return reply.status(409).send({ error: 'already_booked' });
+      const v = validateFreeHourInput({ email: b.email, topic: b.topic, tags: b.tags, name: b.name, startMs: b.startMs });
+      if (!v) return reply.status(400).send({ error: 'invalid' });
+      if (!await findOpenFreeHourSlot(v.startMs)) return reply.status(409).send({ error: 'slot_unavailable' });
+      if (await hasFreeHour(v.email)) return reply.status(409).send({ error: 'already_booked' });
       return reply.status(200).send({ dryRun: true });
     }
 
-    const token = 'free_' + randomUUID();
-    const claim = await claimFreeHour({
-      pageSlug: PAGE, token, startMs, endMs: slot.endMs, email, intake: { topic: topicText, tags },
+    const { visitorId, sessionId } = readSessionIds(req.headers.cookie);
+    const result = await bookFreeHour({
+      email: b.email, topic: b.topic, tags: b.tags, name: b.name, startMs: b.startMs,
+      via: 'page', sessionId, visitorId, isInternal: internalFlag(req),
     });
-    if (claim.status === 'taken') return reply.status(409).send({ error: 'slot_unavailable' });
-    if (claim.status === 'already_booked') return reply.status(409).send({ error: 'already_booked' });
-
-    try {
-      // Visit ids + the booking id let /api/admin/funnel tie this free hour back
-      // to the visit's UTM source (free_hours_booked). Never the cancel token.
-      const { visitorId, sessionId } = readSessionIds(req.headers.cookie);
-      await dbRun(
-        'INSERT INTO funnel_events (event, tool, metadata, session_id, visitor_id, path, is_internal) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        'free_hour_booked', PAGE, JSON.stringify({ booking_id: claim.booking.id }), sessionId, visitorId, '/book', internalFlag(req),
-      );
-    } catch (err: any) {
-      console.error('[free-hour] funnel insert failed:', err?.message);
-    }
-
-    const meetingLink = (process.env.HFH_MEETING_LINK ?? '').trim();
-    const ics = buildIcs({
-      uid: `booking-${claim.booking.id}@bilko.run`,
-      sequence: claim.booking.icsSequence,
-      startMs,
-      endMs: slot.endMs,
-      summary: 'Free hour with Bilko',
-      description: meetingLink ? `Meeting link: ${meetingLink}` : 'Bilko will email the meeting link before the session.',
-      organizerName: 'Bilko',
-      organizerEmail: organizerEmail(),
-      attendeeEmail: email,
-      location: meetingLink || 'Online',
-    });
-
-    let emailed = false;
-    try {
-      const result = await sendMail({
-        to: email,
-        ...bookingConfirmationEmail({
-          offerName: 'Free hour with Bilko', startMs, timeZone: config.timeZone, meetingLink, icsContent: ics,
-        }),
-      });
-      emailed = result.sent;
-      await sendMail({
-        to: process.env.BILKO_INBOX!,
-        ...bookingNoticeEmail({
-          offerName: 'Free hour', startMs, buyerEmail: email,
-          intake: { repo: '-', broken: topicText, done: '-', contact: email },
-        }),
-      });
-    } catch (err: any) {
-      console.error('[free-hour] mail failed:', err?.message);
-    }
-
-    return reply.status(201).send({ booking: { startMs, endMs: slot.endMs }, emailed, ics, cancelToken: token });
+    if (result.status === 'invalid') return reply.status(400).send({ error: 'invalid' });
+    if (result.status !== 'ok') return reply.status(409).send({ error: result.status });
+    const { booking, emailed, ics, cancelToken } = result;
+    return reply.status(201).send({ booking, emailed, ics, cancelToken });
   });
 
   app.post(`/api/services/${PAGE}/time-request`, { bodyLimit: 4096 }, async (req, reply) => {

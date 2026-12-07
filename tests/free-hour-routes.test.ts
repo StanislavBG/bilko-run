@@ -73,7 +73,7 @@ describe('free hour routes', () => {
     // The visit's cookie ids and the booking id (never the cancel token) feed /api/admin/funnel.
     const ev: any = await dbGet("SELECT * FROM funnel_events WHERE event = 'free_hour_booked' AND visitor_id = ?", VID);
     expect(ev.session_id).toBe(SID);
-    expect(JSON.parse(ev.metadata)).toEqual({ booking_id: row.id });
+    expect(JSON.parse(ev.metadata)).toEqual({ booking_id: row.id, via: 'page' });
     expect(ev.metadata).not.toContain(body.cancelToken);
   });
 

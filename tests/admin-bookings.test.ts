@@ -24,12 +24,12 @@ registerAdminBookingRoutes(app);
 const DAY = 86400000;
 const get = async (q = '') => (await app.inject({ method: 'GET', url: `/api/admin/bookings${q}` }));
 
-async function booking(o: { slug?: string; token: string; start: number; email: string; created: number; topic?: string }) {
+async function booking(o: { slug?: string; token: string; start: number; email: string; created: number; topic?: string; name?: string }) {
   await dbRun(
     `INSERT INTO service_bookings (page_slug, slug, checkout_session_id, slot_start_ms, slot_end_ms, email, intake_json, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     'human-for-hire', o.slug ?? 'free-hour', o.token, o.start, o.start + 3600000, o.email,
-    JSON.stringify({ topic: o.topic ?? 'hello' }), o.created,
+    JSON.stringify({ topic: o.topic ?? 'hello', ...(o.name ? { name: o.name } : {}) }), o.created,
   );
 }
 async function order(id: string, email: string, amount: number, created: number, slug = 'bilko-hour') {
@@ -105,9 +105,17 @@ describe('GET /api/admin/bookings', () => {
     const body = res.json();
     expect(body.upcoming.map((u: any) => u.topic)).toEqual(['first', 'second']);
     expect(Object.keys(body.upcoming[0]).sort()).toEqual(
-      ['createdAt', 'email', 'endMs', 'icsSequence', 'id', 'slug', 'startMs', 'tags', 'topic'],
+      ['createdAt', 'email', 'endMs', 'icsSequence', 'id', 'name', 'slug', 'startMs', 'tags', 'topic'],
     );
     expect(res.body).not.toContain('secret-');
+  });
+
+  it('folds the booker name into topic only when one exists', async () => {
+    const now = Date.now();
+    await booking({ token: 'n-a', start: now + DAY, email: 'a@x.com', created: now, topic: 'loops', name: 'Pat' });
+    await booking({ token: 'n-b', start: now + 2 * DAY, email: 'b@x.com', created: now, topic: 'loops' });
+    const up = (await get()).json().upcoming;
+    expect(up.map((u: any) => [u.name, u.topic])).toEqual([['Pat', 'Name: Pat — loops'], ['', 'loops']]);
   });
 
   it('carries each booking id and .ics SEQUENCE, the parts of its UID booking-<id>@bilko.run', async () => {

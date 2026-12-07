@@ -65,7 +65,7 @@ describe('free hour tags', () => {
     const res = await post({ email: 'b@example.com', startMs: s.startMs, tags: ["Something's broken", 'New idea'], topic: 'loops' });
     expect(res.statusCode).toBe(201);
     const row: any = await dbGet('SELECT intake_json FROM service_bookings WHERE checkout_session_id = ?', res.json().cancelToken);
-    expect(JSON.parse(row.intake_json)).toEqual({ topic: 'loops', tags: ['New idea', "Something's broken"] });
+    expect(JSON.parse(row.intake_json)).toEqual({ topic: 'loops', tags: ['New idea', "Something's broken"], via: 'page' });
     const up = (await app.inject({ method: 'GET', url: '/api/admin/bookings' })).json().upcoming;
     expect(up[0].topic).toBe("New idea, Something's broken — loops");
     expect(up[0].tags).toEqual(['New idea', "Something's broken"]);

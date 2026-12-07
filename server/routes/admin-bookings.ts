@@ -69,10 +69,14 @@ export function registerAdminBookingRoutes(app: FastifyInstance): void {
         createdAt: Number(r.created_at),
       })),
       upcoming: bookings.map((b) => {
-        const intake = b.intake as { topic?: unknown; tags?: unknown } | null;
+        const intake = b.intake as { topic?: unknown; tags?: unknown; name?: unknown } | null;
+        const name = typeof intake?.name === 'string' ? intake.name.trim() : '';
         const note = typeof intake?.topic === 'string' ? intake.topic : '';
         const tags = Array.isArray(intake?.tags) ? intake.tags.filter((t): t is string => typeof t === 'string') : [];
         const joined = tags.join(', ');
+        const base = joined && note ? `${joined} — ${note}` : joined || note;
+        // Self's mail job shows topic as-is, so the booker's name rides inside it.
+        const topic = name ? (base ? `Name: ${name} — ${base}` : `Name: ${name}`) : base;
         return {
           id: b.id,
           icsSequence: b.icsSequence,
@@ -80,7 +84,8 @@ export function registerAdminBookingRoutes(app: FastifyInstance): void {
           startMs: b.slotStartMs,
           endMs: b.slotEndMs,
           email: b.email,
-          topic: joined && note ? `${joined} — ${note}` : joined || note,
+          name,
+          topic,
           tags,
           createdAt: b.createdAt,
         };

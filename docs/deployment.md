@@ -6,10 +6,10 @@ bilko.run auto-deploys from `origin` = `StanislavBG/bilko-run`, branch `main`. P
 
 ## What Render runs
 
-- Build: `pnpm install && pnpm build` (`build` in package.json is `vite build && tsc -p tsconfig.server.json && node dist-server/server/precompress-cli.js dist`; the last step precompresses static files)
-- Start: `pnpm start` (`node dist-server/server/index.js`)
+- Build: `npm install --no-save --prefix "$HOME/.pnpm-cli" pnpm@10.32.0 && export PATH="$HOME/.pnpm-cli/node_modules/.bin:$PATH" && pnpm install && pnpm build` (`build` in package.json is `vite build && tsc -p tsconfig.server.json && node dist-server/server/precompress-cli.js dist`; the last step precompresses static files). pnpm is installed into a private prefix because Render's Node image has a read-only global `node_modules`, so `npm install -g pnpm` fails with `EROFS`. Keep the pinned version equal to `packageManager` in `package.json`.
+- Start: `node dist-server/server/index.js` (same as `pnpm start`)
 
-These come from `package.json`. Confirm the exact commands in the Render dashboard (service → Settings → Build & Deploy), since the dashboard is what actually runs.
+The service settings hold these commands, not the repo. Read or change them through the Render API (`GET`/`PATCH /v1/services/<id>`, `serviceDetails.envSpecificDetails`), then start a deploy.
 
 ## Node version
 

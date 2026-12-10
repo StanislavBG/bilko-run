@@ -226,7 +226,7 @@ export async function trafficReport(opts: {
   return mapTrafficToReport(body, opts.days, requested);
 }
 
-/** GET /api/admin/funnel: per-UTM revenue funnel (visits → sign_ins → checkout_start → paid → booked), plus free_hours_booked. */
+/** GET /api/admin/funnel: per-UTM revenue funnel (visits → sign_ins → checkout_start → paid → booked), plus free_hours_booked and free_hours_booked_mcp (MCP free-hour bookings, independent of utm_source). */
 export async function funnelReport(opts: { utmSource: string; since?: string }): Promise<Record<string, unknown>> {
   const p = new URLSearchParams();
   p.set('utm_source', opts.utmSource);
@@ -244,6 +244,7 @@ export async function funnelReport(opts: { utmSource: string; since?: string }):
     paid: num(b.paid),
     booked: num(b.booked),
     free_hours_booked: num(b.free_hours_booked),
+    free_hours_booked_mcp: num(b.free_hours_booked_mcp),
   };
 }
 

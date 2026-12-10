@@ -93,7 +93,7 @@ describe('GET /api/admin/funnel', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
       since, utm_source: 'burrow',
-      visits: 3, sign_ins: 2, checkout_start: 2, paid: 2, booked: 1, free_hours_booked: 0,
+      visits: 3, sign_ins: 2, checkout_start: 2, paid: 2, booked: 1, free_hours_booked: 0, free_hours_booked_mcp: 0,
     });
   });
 
@@ -123,6 +123,28 @@ describe('GET /api/admin/funnel', () => {
     expect((await get(`?since=${since}&utm_source=session-manager`)).json()).toMatchObject({ visits: 1, booked: 0, free_hours_booked: 1 });
     expect((await get(`?since=${since}&utm_source=burrow`)).json()).toMatchObject({ booked: 1, free_hours_booked: 1 });
     expect((await get(`?since=${since}&utm_source=google`)).json().free_hours_booked).toBe(0);
+  });
+
+  it('counts MCP free-hour bookings in free_hours_booked_mcp, independent of utm_source', async () => {
+    let slot = 4;
+    const book = async (via: string, email: string) => { slot += 1; return Number((await dbRun(`INSERT INTO service_bookings (page_slug, slug, checkout_session_id, slot_start_ms, slot_end_ms, email, intake_json, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, 'human-for-hire', 'free-hour', `free_${email}`, now + slot * DAY, now + slot * DAY + 3600000, email, JSON.stringify({ via }), now)).lastInsertRowid); };
+    const event = (bookingId: number, via: string, isInternal = 0) => dbRun(
+      'INSERT INTO funnel_events (event, tool, metadata, session_id, visitor_id, is_internal, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'free_hour_booked', 'human-for-hire', JSON.stringify({ booking_id: bookingId, via }), null, null, isInternal, sqlTs(now - DAY),
+    );
+    await event(await book('mcp', 'agent1@t.dev'), 'mcp');
+    await event(await book('mcp', 'agent2@t.dev'), 'mcp', 1);
+    await event(await book('page', 'page@t.dev'), 'page');
+    // Cancelled booking: row deleted, event remains.
+    const cancelled = await book('mcp', 'gone@t.dev');
+    await event(cancelled, 'mcp');
+    await dbRun('DELETE FROM service_bookings WHERE id = ?', cancelled);
+    // Event with no booking row at all.
+    await event(999999, 'mcp');
+    expect((await get(`?since=${since}&utm_source=burrow`)).json().free_hours_booked_mcp).toBe(1);
+    expect((await get(`?since=${since}&utm_source=google`)).json().free_hours_booked_mcp).toBe(1);
+    expect((await get(`?since=${since}&utm_source=burrow&exclude_self=0`)).json().free_hours_booked_mcp).toBe(2);
   });
 
   it('does not count free-hour bookings as booked', async () => {
@@ -174,7 +196,7 @@ describe('GET /api/admin/funnel', () => {
     await session('s10', 'v10', 'burrow', { purchased: 1 });
     expect((await get(`?since=${since}&utm_source=burrow`)).json()).toEqual({
       since, utm_source: 'burrow',
-      visits: 3, sign_ins: 2, checkout_start: 2, paid: 2, booked: 1, free_hours_booked: 0,
+      visits: 3, sign_ins: 2, checkout_start: 2, paid: 2, booked: 1, free_hours_booked: 0, free_hours_booked_mcp: 0,
     });
     // exclude_self=0 is unchanged: both devices count, with the admin session s6.
     expect((await get(`?since=${since}&utm_source=burrow&exclude_self=0`)).json()).toMatchObject({

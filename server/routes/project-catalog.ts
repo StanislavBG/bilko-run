@@ -12,6 +12,9 @@ import { availableOffers } from '../services/offer-availability.js';
 import { formatCents } from '../../shared/bilko-menu.js';
 import { availableMenuPayload, placeMenuOrder } from '../services/menu-orders.js';
 import { getWalletCents } from '../services/wallet.js';
+import { bookFreeHour, freeHourRateOk, listFreeHourSlots } from '../services/free-hour-booking.js';
+import { readSessionIds } from '../session-identity.js';
+import { internalFlag } from '../internal-traffic.js';
 
 /**
  * Public project catalog: exactly the cards an anonymous visitor sees on
@@ -93,6 +96,9 @@ function orderRateLimited(email: string): boolean {
   return hit.count > ORDER_LIMIT;
 }
 
+const FREE_HOUR_UNAVAILABLE = 'unavailable: try again later or book at https://bilko.run/book';
+const FREE_HOUR_CANCEL_URL = 'https://bilko.run/api/services/human-for-hire/free-hour/cancel';
+
 function mcpError(text: string) {
   return { isError: true, content: [{ type: 'text' as const, text }] };
 }
@@ -104,7 +110,10 @@ function keyRequired(tool: string, invalidKey?: boolean) {
 }
 
 export function buildCatalogMcpServer(
-  auth?: { email: string | null; ipHash: string; invalidKey?: boolean },
+  auth?: {
+    email: string | null; ipHash: string; invalidKey?: boolean;
+    ip?: string; sessionId?: string | null; visitorId?: string | null; isInternal?: 0 | 1;
+  },
   listOffers: ListOffers = availableOffers,
 ): McpServer {
   const server = new McpServer({ name: 'bilko-run-projects', version: '1.0.0' });
@@ -161,6 +170,77 @@ export function buildCatalogMcpServer(
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async () => json(await availableMenuPayload()),
+  );
+
+  server.registerTool(
+    'list_free_hour_times',
+    {
+      title: 'List open free hour times',
+      description:
+        'Returns the open start times for a free one-hour video call with Bilko (timeZone, durationMinutes, slots with startMs, endMs and an ISO-8601 start). No API key needed. Book one with book_free_hour. When slots is empty, offer the person https://bilko.run/book instead.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async () => {
+      try {
+        const r = await listFreeHourSlots();
+        return json({
+          timeZone: r.timeZone,
+          durationMinutes: r.durationMinutes,
+          slots: r.slots.map(s => ({ startMs: s.startMs, endMs: s.endMs, start: new Date(s.startMs).toISOString() })),
+        });
+      } catch (err: any) {
+        console.error('[mcp] list_free_hour_times failed:', err?.message);
+        return mcpError(FREE_HOUR_UNAVAILABLE);
+      }
+    },
+  );
+
+  server.registerTool(
+    'book_free_hour',
+    {
+      title: 'Book a free hour with Bilko',
+      description:
+        'Books one open time from list_free_hour_times for a person and sends them a calendar invite by email. No API key needed. Book only with the consent of the person who owns the email address. One free hour per email address.',
+      inputSchema: {
+        startMs: z.number().int().describe('startMs of an open time from list_free_hour_times.'),
+        email: z.string().max(254).describe('Email address of the person the call is for; the invite goes there.'),
+        name: z.string().max(200).optional().describe('Name of the person, optional.'),
+        note: z.string().max(2000).optional().describe('What the person wants to talk about, optional.'),
+      },
+      annotations: { readOnlyHint: false, openWorldHint: false },
+    },
+    async ({ startMs, email, name, note }) => {
+      if (!freeHourRateOk(auth?.ip ?? 'unknown')) {
+        return mcpError('rate_limited: too many free hour bookings from this address. Try again in an hour.');
+      }
+      try {
+        const r = await bookFreeHour({
+          email, name, topic: note ?? '', tags: [], startMs, via: 'mcp',
+          sessionId: auth?.sessionId ?? null, visitorId: auth?.visitorId ?? null, isInternal: auth?.isInternal ?? 0,
+        });
+        switch (r.status) {
+          case 'ok':
+            return json({
+              booked: true,
+              startMs: r.booking.startMs,
+              endMs: r.booking.endMs,
+              cancelToken: r.cancelToken,
+              ics: r.ics,
+              cancelHow: `To cancel, POST {"token": "<cancelToken>"} as JSON to ${FREE_HOUR_CANCEL_URL}.`,
+            });
+          case 'invalid':
+            return mcpError('invalid: check the email address, startMs and field lengths.');
+          case 'slot_unavailable':
+            return mcpError('slot_unavailable: that time is no longer open. Call list_free_hour_times again and pick another time.');
+          case 'already_booked':
+            return mcpError('already_booked: this email already has a free hour booked. Do not retry with another address.');
+        }
+      } catch (err: any) {
+        console.error('[mcp] book_free_hour failed:', err?.message);
+        return mcpError(FREE_HOUR_UNAVAILABLE);
+      }
+    },
   );
 
   server.registerTool(
@@ -249,7 +329,11 @@ export function registerProjectCatalogRoutes(
       email = await verifyAgentApiKey(authHeader.slice('Bearer '.length));
       invalidKey = !email;
     }
-    const server = buildCatalogMcpServer({ email, ipHash: hashIp(req.ip), invalidKey }, listOffers);
+    const { sessionId, visitorId } = readSessionIds(req.headers.cookie);
+    const server = buildCatalogMcpServer(
+      { email, ipHash: hashIp(req.ip), invalidKey, ip: req.ip, sessionId, visitorId, isInternal: internalFlag(req) },
+      listOffers,
+    );
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

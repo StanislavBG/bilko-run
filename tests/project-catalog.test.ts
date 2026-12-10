@@ -75,8 +75,8 @@ describe('public MCP at /mcp', () => {
   it('exposes the read-only catalog tools plus the key-gated menu and roast_page tools', async () => {
     const res = await mcp({ method: 'tools/list', params: {} });
     const tools = res.result.tools as { name: string; annotations?: { readOnlyHint?: boolean } }[];
-    expect(tools.map(t => t.name).sort()).toEqual(['get_project', 'list_menu', 'list_offers', 'list_projects', 'order_menu_item', 'roast_page', 'wallet_balance']);
-    for (const t of tools.filter(t => !['roast_page', 'order_menu_item'].includes(t.name))) expect(t.annotations?.readOnlyHint).toBe(true);
+    expect(tools.map(t => t.name).sort()).toEqual(['book_free_hour', 'get_project', 'list_free_hour_times', 'list_menu', 'list_offers', 'list_projects', 'order_menu_item', 'roast_page', 'wallet_balance']);
+    for (const t of tools.filter(t => !['roast_page', 'order_menu_item', 'book_free_hour'].includes(t.name))) expect(t.annotations?.readOnlyHint).toBe(true);
   });
 
   it('list_projects returns the same public slugs as the JSON route', async () => {

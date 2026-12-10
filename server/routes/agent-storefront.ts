@@ -70,6 +70,7 @@ export function buildLlmsTxt(
     '',
     `- [MCP endpoint](${SITE}/mcp): POST ${SITE}/mcp, a streamable HTTP MCP server with tools ${MCP_TOOLS.join(', ')}. list_projects, get_project, list_offers, list_menu, list_free_hour_times and book_free_hour need no key; wallet_balance, order_menu_item and roast_page need a bkk_ key sent as "Authorization: Bearer bkk_...".`,
     `- [Menu](${SITE}/api/menu): GET ${SITE}/api/menu returns the Bilko Agent Factory Kit priced in credits (the only item credits buy there). Credits also pay for bilko.run tools such as roast_page. Top up at ${SITE}/buy/credits-3, /buy/credits-5 or /buy/credits-10 (the success page shows a bkk_ key), then spend credits on the kit with POST ${SITE}/api/menu/<itemId>/order or the order_menu_item tool. Check the balance with GET ${SITE}/api/wallet.`,
+    `- [Free hour](${SITE}/book): an agent can book a free one-hour conversation with Bilko for a person via the MCP tools list_free_hour_times and book_free_hour (no key needed), or the person can book at ${SITE}/book.`,
     `- [Project catalog](${SITE}/api/projects): GET ${SITE}/api/projects returns every public project as JSON.`,
     `- [Offers](${SITE}/api/offers): GET ${SITE}/api/offers returns every paid offer as JSON, each with a buyUrl to open in a browser to pay via Stripe Checkout. To check a buyUrl without opening a checkout, send HEAD or add ?dryRun=1.`,
     '',

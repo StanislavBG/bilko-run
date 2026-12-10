@@ -71,6 +71,17 @@ describe('GET /llms.txt', () => {
     expect(line).toContain('Credits also pay for bilko.run tools');
     expect(body.toLowerCase()).not.toContain('services menu');
   });
+
+  it('tells agents how to book the free hour, with no price', async () => {
+    const body = (await fetchTxt()).body;
+    const line = body.split('\n').find(l => l.includes('free one-hour conversation')) ?? '';
+    expect(line).toContain('list_free_hour_times');
+    expect(line).toContain('book_free_hour');
+    expect(line).toContain('https://bilko.run/book');
+    expect(line).not.toContain('$');
+    const buy = body.split('## Buy')[1].split('## Projects')[0];
+    expect(buy).not.toContain('free one-hour conversation');
+  });
 });
 
 describe('/llms.txt project guides', () => {

@@ -197,4 +197,14 @@ describe('offers for agents', () => {
     const viaMcp = JSON.parse((await mcp({ method: 'tools/call', params: { name: 'list_offers', arguments: {} } })).result.content[0].text);
     expect(res.json()).toEqual(viaMcp);
   });
+
+  it('GET /api/offers includes an unpriced freeHour with booking instructions', async () => {
+    const body = (await app.inject({ method: 'GET', url: '/api/offers' })).json();
+    expect(body.freeHour.pageUrl).toBe('https://bilko.run/book');
+    expect(body.freeHour.howToBook).toContain('book_free_hour');
+    expect(body.freeHour.howToBook).toContain('list_free_hour_times');
+    expect(JSON.stringify(body.freeHour)).not.toContain('$');
+    expect(body.freeHour).not.toHaveProperty('amount');
+    expect(body.freeHour).not.toHaveProperty('price');
+  });
 });

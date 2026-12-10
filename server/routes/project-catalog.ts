@@ -18,8 +18,10 @@ import { internalFlag } from '../internal-traffic.js';
 
 /**
  * Public project catalog: exactly the cards an anonymous visitor sees on
- * /projects, as JSON (GET /api/projects) and as a read-only MCP endpoint
- * (POST /mcp, streamable HTTP, stateless). No auth, no write tools.
+ * /projects, as JSON (GET /api/projects) and as an MCP endpoint
+ * (POST /mcp, streamable HTTP, stateless). Catalog tools need no auth; the
+ * only keyless write tool is book_free_hour. order_menu_item and roast_page
+ * need a bkk_ key.
  * Contract: docs/host-contract.md → "Public project catalog".
  */
 
@@ -58,6 +60,15 @@ function enrichedCatalog(offers: readonly AgentOffer[]) {
   return { ...catalog, projects: catalog.projects.map(p => ({ ...p, offers: offersForProject(p, offers) })) };
 }
 
+/** The free hour: bookable by agents, never priced. */
+const FREE_HOUR = {
+  name: 'Free hour with Bilko',
+  summary: 'A free one-hour video conversation with Bilko for a person, one per email address.',
+  pageUrl: 'https://bilko.run/book',
+  howToBook:
+    'POST https://bilko.run/mcp: call list_free_hour_times, then book_free_hour with a startMs and the person\'s email (no key needed). Or open https://bilko.run/book in a browser.',
+} as const;
+
 export function buildOffersPayload(offers: readonly AgentOffer[] = AGENT_OFFERS) {
   return {
     offers: offers.map(o => ({
@@ -74,6 +85,7 @@ export function buildOffersPayload(offers: readonly AgentOffer[] = AGENT_OFFERS)
       payWith: o.payWith,
       howToBuy: `Open ${o.buyUrl} in a browser to pay via Stripe Checkout.`,
     })),
+    freeHour: FREE_HOUR,
   };
 }
 
@@ -153,7 +165,7 @@ export function buildCatalogMcpServer(
     {
       title: 'List paid offers',
       description:
-        'Returns everything for sale on https://bilko.run: id, price, what you get, and a buyUrl to open in a browser to pay via Stripe Checkout. Same data as GET https://bilko.run/api/offers.',
+        'Returns everything for sale on https://bilko.run: id, price, what you get, and a buyUrl to open in a browser to pay via Stripe Checkout. Also returns freeHour, a free one-hour call with Bilko that you book with list_free_hour_times then book_free_hour. Same data as GET https://bilko.run/api/offers.',
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

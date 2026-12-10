@@ -339,7 +339,7 @@ The ownership check compares a self-asserted `callerRepoPath` / `sourceRepoPath`
 
 **Media upload endpoint.** `PUT https://bilko.run/api/listing-media/<slug>/<sha256>.<ext>` has no auth, on purpose. Anyone may call it, but it stores only bytes that the registry already declares: the live registry (Bilko-DB) must set that exact `/projects/<slug>/_media/<sha256>.<ext>` path on one of that slug's `icon`, `shareImage` or `video`. The file name must be the sha256 of the bytes, and the bytes must pass the card media checks for that field. Anything else gets `404 not declared` or `422`. So only someone who can push the registry decides what gets stored, and no deploy secret is needed. Uploads are rate limited to 20 per IP per 10 minutes, and the body is capped at 8 MB.
 
-The real boundary is where the write tools run. They exist only in the local stdio `bilko-host` MCP on the owner's machine, and they push with the owner's GitHub access to `StanislavBG/bilko-run`. The public `https://bilko.run/mcp` is read-only.
+The real boundary is where the write tools run. They exist only in the local stdio `bilko-host` MCP on the owner's machine, and they push with the owner's GitHub access to `StanislavBG/bilko-run`. The public `https://bilko.run/mcp` has no publishing or registry tools; its only keyless write tool is `book_free_hour`.
 
 **Going public.** `register_static_project` / `register_external_project` never set `public`; a new app is admin-only. Listing it on `/projects` and the home page is the Bilko owner's call, made in a Bilko session. Sibling sessions cannot change `public`.
 
@@ -436,7 +436,7 @@ A `static-path` entry can instead ship the file in its bundle (`public/tile.mp4`
 Machine-readable list of exactly the cards an anonymous visitor sees on `/projects` (registry entries with `public: true`), plus how to talk about each one. Use it instead of scraping `/projects` (a client-rendered SPA) or mirroring the registry by hand. No auth.
 
 - **JSON:** `GET https://bilko.run/api/projects` — `Cache-Control: public, max-age=300`.
-- **MCP:** `https://bilko.run/mcp` — streamable HTTP, stateless (POST only). Two read-only tools: `list_projects()` returns the same body as the JSON route; `get_project(slug)` returns one entry, or an `isError` "not found" result for unknown **and** non-public slugs. No write tools. (Publishing stays in the local `bilko-host` stdio MCP.)
+- **MCP:** `https://bilko.run/mcp` — streamable HTTP, stateless (POST only). Catalog tools: `list_projects()` returns the same body as the JSON route; `get_project(slug)` returns one entry, or an `isError` "not found" result for unknown **and** non-public slugs. The only keyless write tool is `book_free_hour` (see `docs/commerce.md` → "MCP tools"). (Publishing stays in the local `bilko-host` stdio MCP.)
 
 ```jsonc
 {

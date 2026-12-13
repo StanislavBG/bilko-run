@@ -172,6 +172,7 @@ describe('mcp traffic_report', () => {
     days: 30,
     totals: { hits: 900, visitors: 400, botHits: 100, notFound: 12, clicks: 30 },
     byDay: [{ date: '2026-10-19', hits: 50, visitors: 20 }],
+    byWeek: [{ start: '2026-10-12T00:00:00.000Z', end: '2026-10-19T00:00:00.000Z', visitors: 90 }],
     topPages: [{ path: '/', hits: 300, visitors: 200 }],
     topReferrers: [{ host: 'x.com', hits: 40 }],
     bySlug: [{ slug: 'session-manager', hits: 100, visitors: 60 }],
@@ -270,6 +271,11 @@ describe('mcp traffic_report', () => {
     const r = mapTrafficToReport(BODY, 30) as Record<string, any>;
     expect(r.byClass).toEqual([]);
     expect(r.topPagesByClass).toEqual([]);
+  });
+
+  it('passes byWeek through, [] from an older host', () => {
+    expect((mapTrafficToReport(BODY, 30) as Record<string, any>).byWeek).toEqual(BODY.byWeek);
+    expect((mapTrafficToReport({ ...BODY, byWeek: undefined }, 30) as Record<string, any>).byWeek).toEqual([]);
   });
 
   it('tolerates an empty body without NaN', () => {

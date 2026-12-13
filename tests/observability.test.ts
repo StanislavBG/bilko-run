@@ -713,7 +713,11 @@ describe('GET /api/admin/traffic mine and bots filters', () => {
     return JSON.parse(res.body);
   }
   const recentPaths = (body: { recent: RecentHit[] }) => body.recent.map(r => r.path).sort();
-  const withoutClock = (body: Record<string, unknown>) => ({ ...body, generatedAt: 0 });
+  // generatedAt and byWeek's window bounds come from the request clock.
+  const withoutClock = (body: Record<string, unknown>) => ({
+    ...body, generatedAt: 0,
+    byWeek: (body.byWeek as { visitors: number }[]).map(w => w.visitors),
+  });
 
   // loadOwnerIds also reads page_views; keep it empty so the owner ids come only from the seed.
   beforeEach(async () => {

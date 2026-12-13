@@ -224,7 +224,8 @@ export function registerObservabilityRoutes(app: FastifyInstance): void {
     const q = req.query as { days?: string; slug?: string };
     const days = Math.min(Math.max(parseInt(q.days || '7', 10) || 7, 1), 90);
     const slug = q.slug ? q.slug.slice(0, 100) : null;
-    const since = Date.now() - days * 86_400_000;
+    const now = Date.now();
+    const since = now - days * 86_400_000;
 
     const filters = parseTrafficFilters(req.query);
     // Loaded every time: the ids also feed recent[].isMine and filters.mineHits.
@@ -377,6 +378,24 @@ export function registerObservabilityRoutes(app: FastifyInstance): void {
     const topPagesByClass = classPageRows.map(r => ({ path: r.path, class: r.cls, hits: r.hits, visitors: r.visitors }));
     const clicksByVisitor = new Map(visitorClicks.map(c => [c.vid, c.n]));
 
+    // byWeek: distinct human visitors in each of the last 4 rolling 7-day windows,
+    // independent of `days` and of the capped visitors list. Week k back covers
+    // [now-7(k+1)d, now-7kd); the newest week also takes ts_ms == now, so it equals
+    // totals.visitors of the days=7 report. Same filter as totals.visitors.
+    const WEEK_MS = 7 * 86_400_000;
+    const weekSince = now - 4 * WEEK_MS;
+    const weekRows = await safeQuery(() => dbAll<{ wk: number; visitors: number }>(
+      `SELECT MIN(3, MAX(0, CAST((CAST(? AS INTEGER) - ts_ms - 1) / ${WEEK_MS} AS INTEGER))) AS wk, COUNT(DISTINCT ${VKEY}) AS visitors
+         FROM page_hits WHERE ${human} GROUP BY wk`,
+      now, weekSince, ...slugArgs,
+    ), []);
+    const weekCounts = new Map(weekRows.map(r => [Number(r.wk), Number(r.visitors)]));
+    const byWeek = [3, 2, 1, 0].map(k => ({
+      start: new Date(now - (k + 1) * WEEK_MS).toISOString(),
+      end: new Date(now - k * WEEK_MS).toISOString(),
+      visitors: weekCounts.get(k) ?? 0,
+    }));
+
     // Real-vs-bot signals: bot visitors (UA-flagged), human visitors seen exactly
     // once (likely undeclared crawlers or bounces), and bilko_vid cookie uniques
     // (client_vid; only populated since the cookie shipped).
@@ -452,6 +471,7 @@ export function registerObservabilityRoutes(app: FastifyInstance): void {
         clicks: clickTotal?.n ?? 0,
       },
       byDay,
+      byWeek,
       topPages,
       notFoundPaths: notFoundPathRows.map(r => ({
         path: r.path, hits: Number(r.hits), botHits: Number(r.botHits ?? 0), visitors: Number(r.visitors),

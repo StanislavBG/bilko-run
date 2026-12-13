@@ -268,6 +268,10 @@ Those lookups reach back 30 days before the window start, so a returning visitor
 
 The dashboard's UNIQUE VISITORS tile (`src/pages/admin/command/useCommandData.ts` `deriveKpis`) shows the confirmed count, with the sub-line `of N fetched`, where N is `totals.visitors`.
 
+### Weekly visitors (byWeek)
+
+`GET /api/admin/traffic` returns `byWeek`: 4 rows `{start, end, visitors}`, oldest first, for the rolling 7-day windows `[now-7(k+1)d, now-7kd)` (k = 3..0; the newest also includes `now`). Each row is `COUNT(DISTINCT COALESCE(visitor_id, visitor_hash))` under the same filter as `totals.visitors` (human, status < 400, `slug`, `mine`). The rows ignore `days`, and the newest equals `totals.visitors` of the `days=7` report. Use it for "human visitors per week": summing `byDay.visitors` counts a visitor once per day, and the `visitors` list stops at 100 rows. `traffic_report` passes it through as `byWeek`.
+
 ### Why visitors can exceed sessions
 
 Sessions are created only by the pageview beacon (`POST /api/analytics/pageview`, section 1). A server page hit alone counts a visitor but makes no session. So UNIQUE VISITORS can be well above the session count, and is never a session count. Visitors with no session include:

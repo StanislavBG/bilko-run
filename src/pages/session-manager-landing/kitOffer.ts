@@ -16,7 +16,7 @@ export const KIT_OFFER = {
   heading: 'Go further',
   name: 'Agent Factory Kit',
   line: 'agent personas, PRD and standards templates, a validator prompt and scheduler recipes',
-  price: formatCents(offer.amountCents).replace(/\.00$/, ''),
+  price: formatCents(offer.amountCents),
   linkLabel: 'See the kit →',
   href: '/projects/launch-kit/agent-factory-kit/?ref=session-manager-page&utm_source=bilko-run&utm_medium=product-page&utm_campaign=agent-factory-kit',
 } as const;

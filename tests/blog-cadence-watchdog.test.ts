@@ -286,17 +286,12 @@ describe('blog-cadence-watchdog.sh execution (fake blog-draft.sh / blog-seed.sh)
     expect(existsSync(state())).toBe(false);
   });
 
-  it('CI regression: passes on a minimal PATH with no host claude (fake claude in bin only)', () => {
-    setAutonomous('true');
-    const r = run({ FAKE_DRAFT: 'drafted', FAKE_SEED_RC: '3' });
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stderr).not.toMatch(/missing/);
-  });
-
   it('seed exit 3: no commit, lock cleared, heartbeat reflects the cadence hold, exit 0', () => {
     setAutonomous('true');
     const r = run({ FAKE_DRAFT: 'drafted', FAKE_SEED_RC: '3' });
     expect(r.status, r.stderr).toBe(0);
+    // CI regression: a minimal PATH with no host claude (fake claude in bin only) must not report a missing binary.
+    expect(r.stderr).not.toMatch(/missing/);
     expect(heartbeat()).toMatch(/ (ok|warn): cadence hold \(blog-seed\.sh rc=3\)/);
     expect(existsSync(state())).toBe(false);
   });

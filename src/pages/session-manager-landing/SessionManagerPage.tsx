@@ -11,6 +11,7 @@ import { Header } from './Header.js';
 import { FilmDialog } from './FilmDialog.js';
 import { SignInPrompt } from './SignInPrompt.js';
 import { Chevron } from './Chevron.js';
+import { KIT_OFFER } from './kitOffer.js';
 import {
   useBodyOverflowLock,
   useBookPages,
@@ -26,10 +27,11 @@ import { chapterHref, PartsBin, TABS } from './PartsBin.js';
 /**
  * bilko.run/products/session-manager — the Session Manager landing page (v2).
  *
- * Positioning (owner decisions, 2026-09-25): the APP is free and stays free,
- * and the Field Manual that teaches it is free too. Nothing on this page is for
- * sale, so there is no price other than the app's "$0", no checkout and no
- * "free while we're in alpha". ALPHA is a maturity label only.
+ * Positioning: the APP is free and stays free, and the Field Manual that
+ * teaches it is free too; neither is ever priced or sold, and the page carries
+ * no checkout and no "free while we're in alpha". ALPHA is a maturity label
+ * only. The page may link to one separate paid offer, the Agent Factory Kit
+ * (`kitOffer.ts`), whose checkout lives on the kit's own page.
  *
  * Layout: a faithful port of the Claude Design mock, a fixed 1440x860 canvas
  * scaled to fit the window, used only while that stays readable (see
@@ -115,10 +117,15 @@ function Hero({
         {canvas && sticker}
       </div>
 
-      {/* The free hour is a link, never a price: no price, paywall or checkout on this page. */}
+      {/* The free hour is a link, never a price. No paywall or checkout on this page. */}
       <p className="smlp-hero__hire">
         {hero.hireLead}{' '}
         <a href={hero.hireHref} data-track="sm-hero-hire">{hero.hireLink}</a>
+      </p>
+      {/* The kit's only price; its checkout lives on the kit page (plain <a href>). */}
+      <p className="smlp-hero__kit">
+        <strong>{KIT_OFFER.heading}:</strong> {KIT_OFFER.name}, {KIT_OFFER.line}, {KIT_OFFER.price}.{' '}
+        <a href={KIT_OFFER.href} data-track="sm-hero-kit">{KIT_OFFER.linkLabel}</a>
       </p>
     </div>
   );

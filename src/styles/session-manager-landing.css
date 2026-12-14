@@ -386,6 +386,26 @@
   color: var(--smlp-ink);
 }
 
+.smlp-hero__kit {
+  margin-top: 8px;
+  font-family: var(--smlp-serif);
+  font-style: italic;
+  font-size: 18px;
+  line-height: 1.3;
+  color: var(--smlp-body);
+}
+
+.smlp-root .smlp-hero__kit a {
+  color: var(--smlp-rust);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.smlp-root .smlp-hero__kit a:hover {
+  color: var(--smlp-ink);
+}
+
 .smlp-ctas__lead {
   flex: none;
   font-family: var(--smlp-serif);

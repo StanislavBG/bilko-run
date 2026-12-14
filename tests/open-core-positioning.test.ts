@@ -1,6 +1,8 @@
 /**
- * Guards the Session Manager positioning: **the app is free and stays free, and
- * so is the Field Manual that teaches it.**
+ * Guards the Session Manager positioning: **the app and the Field Manual are
+ * free and are never priced or sold.** The page may link to one separate paid
+ * offer, the Agent Factory Kit (kitOffer.ts), whose checkout lives on the kit's
+ * own page; its price is the only figure besides the app's $0.
  *
  * Deliberate positioning change (owner decision, 2026-09-25). Until then the
  * app was free and the $19.99 `session_manager` checkout sold the Field Manual,
@@ -27,6 +29,9 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'fs';
 import { resolve } from 'path';
 import { COPY } from '../src/pages/session-manager-landing/copy.js';
+import { KIT_OFFER } from '../src/pages/session-manager-landing/kitOffer.js';
+import { offerById } from '../shared/agent-offers.js';
+import { formatCents } from '../shared/bilko-menu.js';
 
 const ROOT = resolve(__dirname, '..');
 const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf-8');
@@ -153,10 +158,20 @@ describe('open-core positioning: the app is free and stays free, and so is the m
 
   it('never prices the app or implies it will cost money later', () => {
     const text = pageProse();
-    // The only money figure on the page is the app's $0.
-    const amounts = text.match(/\$\s?\d[\d.,]*/g) ?? [];
-    expect(amounts.length).toBeGreaterThan(0);
-    for (const amount of amounts) expect(amount, `page quotes a price: ${amount}`).toBe('$0');
+    // Every landing file quotes only the app's $0; kitOffer.ts may also quote the kit price.
+    const KIT_FILE = `${LANDING_DIR}/kitOffer.ts`;
+    expect(PAGE_FILES).toContain(KIT_FILE);
+    const amountRe = /\$\s?\d[\d.,]*/g;
+    let sawZero = false;
+    for (const f of PAGE_FILES) {
+      const allowed = f === KIT_FILE ? ['$0', KIT_OFFER.price] : ['$0'];
+      for (const amount of prose(read(f)).match(amountRe) ?? []) {
+        expect(allowed, `${f} quotes a price: ${amount}`).toContain(amount);
+        if (amount === '$0') sawZero = true;
+      }
+    }
+    expect(sawZero).toBe(true);
+    expect(KIT_OFFER.price).toBe('$3');
     for (const banned of [
       '$19.99',
       'PRICE_LABEL',
@@ -171,6 +186,23 @@ describe('open-core positioning: the app is free and stays free, and so is the m
     // A struck-through price reads as "this used to cost money / will again".
     expect(prose(read(LANDING_CSS))).not.toContain('line-through');
     expect(text).not.toContain('line-through');
+  });
+
+  it('links the Agent Factory Kit page with tracking params, priced from agent-offers', () => {
+    const url = new URL(KIT_OFFER.href, 'https://bilko.run');
+    expect(url.pathname).toBe('/projects/launch-kit/agent-factory-kit/');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      ref: 'session-manager-page',
+      utm_source: 'bilko-run',
+      utm_medium: 'product-page',
+      utm_campaign: 'agent-factory-kit',
+    });
+    expect(KIT_OFFER.href).not.toMatch(/\/buy\/|checkout/i);
+    const offer = offerById('agent-factory-kit');
+    expect(offer).toBeDefined();
+    expect(KIT_OFFER.price).toBe(formatCents(offer!.amountCents));
+    const page = prose(read(MARKETING_PAGE));
+    expect(page).toMatch(/<a href=\{KIT_OFFER\.href\} data-track="sm-hero-kit">/);
   });
 
   it('the manual is free: no checkout, no buy UI, no manual price on the page', () => {

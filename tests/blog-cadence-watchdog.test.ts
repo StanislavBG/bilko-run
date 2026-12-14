@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -211,11 +211,15 @@ describe('blog-cadence-watchdog.sh execution (fake blog-draft.sh / blog-seed.sh)
       curl: `#!/bin/sh\necho '[{"slug":"old","published_at":"${old}"}]'\n`,
       pnpm: `#!/bin/sh\necho 2020-01-01T00:00:00Z\n`,
       npx: `#!/bin/sh\nexit 0\n`,
+      // CI runners have no claude; the preflight only checks that it resolves.
+      claude: `#!/bin/sh\nexit 0\n`,
     };
     for (const [name, body] of Object.entries(fakes)) {
       writeFileSync(join(bin, name), body);
       chmodSync(join(bin, name), 0o755);
     }
+    // setup-node installs node outside /usr/bin; link the running one so PATH can stay minimal.
+    symlinkSync(process.execPath, join(bin, 'node'));
     execFileSync('git', ['init', '-q'], { cwd: repo });
     execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/StanislavBG/bilko-run.git'], { cwd: repo });
   });
@@ -235,7 +239,8 @@ describe('blog-cadence-watchdog.sh execution (fake blog-draft.sh / blog-seed.sh)
       timeout: 60_000,
       env: {
         ...process.env,
-        PATH: `${bin}:${process.env.PATH}`,
+        // Minimal PATH, like a CI runner: only the fakes plus system binaries, never the host's claude.
+        PATH: `${bin}:/usr/bin:/bin`,
         HOME: join(repo, '..'), // env.sh prepends $HOME/.npm-global/bin; keep the fakes first
         FAKE_LOG: log,
         BLOG_DRAFT_CMD: `bash ${join(repo, '../fake-draft.sh')}`,
@@ -279,6 +284,13 @@ describe('blog-cadence-watchdog.sh execution (fake blog-draft.sh / blog-seed.sh)
     expect(calls('seed-calls.txt')).toBe('');
     expect(heartbeat()).toMatch(/ (ok|warn): draft skipped \(all projects on cooldown\)/);
     expect(existsSync(state())).toBe(false);
+  });
+
+  it('CI regression: passes on a minimal PATH with no host claude (fake claude in bin only)', () => {
+    setAutonomous('true');
+    const r = run({ FAKE_DRAFT: 'drafted', FAKE_SEED_RC: '3' });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).not.toMatch(/missing/);
   });
 
   it('seed exit 3: no commit, lock cleared, heartbeat reflects the cadence hold, exit 0', () => {

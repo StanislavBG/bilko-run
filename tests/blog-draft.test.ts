@@ -126,7 +126,6 @@ describe('blog-draft.sh', () => {
   // Default: no SM discovery file, so claude-task.ts runs the fake claude directly and spools.
   const envArgs = (mode: string, extra: Record<string, string>, withFake: boolean) => [
         '-i',
-        '-i',
         `HOME=${tmp}`,
         `TMPDIR=${tmpdir()}`,
         `PATH=${withFake ? `${fake}:` : ''}/usr/bin:/bin`,
@@ -187,6 +186,17 @@ describe('blog-draft.sh', () => {
   }
   const envelope = (result: unknown) =>
     JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify(result) });
+
+  // CI regression: uutils env (newer Ubuntu runners) rejects a repeated flag with exit 125
+  // before bash starts, while GNU env accepts it; every run then read 125.
+  it('env harness passes each flag once, so a strict env never exits 125', () => {
+    const args = envArgs('drafted', {}, true);
+    const flags = args.filter((a) => a.startsWith('-'));
+    expect(new Set(flags).size).toBe(flags.length);
+    const r = run('drafted', ['--bogus']);
+    expect(r.status).not.toBe(125);
+    expect(r.status).toBe(2);
+  });
 
   it('SM ok: one no-tool Task with the gathered scan input; claude is never launched', async () => {
     const tasks = await fakeSm({ status: 200, body: { taskId: 't1', status: 'ok', exitCode: 0, stdout: envelope({

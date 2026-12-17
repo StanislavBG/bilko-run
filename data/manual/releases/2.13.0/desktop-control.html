@@ -1,0 +1,91 @@
+<h1>Desktop control — let an agent use your apps</h1>
+<p class="lede">Install FreeFall, turn desktop control on, try a safe dry run, and learn what works on each computer — and how to stop it.</p>
+
+<p>Session Manager can let an agent look at your screen and use other apps on this computer. It
+does this with a free open-source tool called <strong>FreeFall</strong>. It is off until you turn
+it on.</p>
+
+<h2>Install</h2>
+
+<p>Open <strong>Settings</strong> and find <strong>Desktop control</strong>. Press
+<strong>Install</strong>. Session Manager downloads one fixed FreeFall release for your computer and
+checks its fingerprint (SHA-256) before it runs anything. If the fingerprint is wrong, nothing runs.</p>
+
+<h2>Enable</h2>
+
+<p>Turn on the <strong>Desktop control</strong> switch. Pick a model. A local model (Ollama, LM
+Studio or vLLM) keeps your screen on your computer. A hosted model sees screenshots of your screen,
+so it only runs after you tick the consent box.</p>
+
+<p>The default model is <code>ollama:qwen2.5vl:7b</code>. Download it once with
+<code>ollama pull qwen2.5vl:7b</code> (about 6 GB). <code>qwen3-vl</code> needs a newer Ollama;
+older versions (such as 0.18) refuse to pull it.</p>
+
+<h2>Your first dry run</h2>
+
+<p>A <strong>dry run</strong> plans the steps but touches nothing. Always start there. Tasks run
+from an agent in a chat or from your voice; the Settings panel only installs, turns on, picks the
+model and mode, and stops. Scheduled jobs and Tasks are never allowed to run desktop tasks.</p>
+
+<ul>
+  <li><strong>From an agent:</strong> ask it, for example, "Use the <code>desktop.run_task</code> op in
+  dry-run mode to open the calculator." The agent runs the op with your words as its quote and reports the plan.</li>
+  <li><strong>By voice:</strong> say "computer, ..." (see below) — the task runs in the mode set in
+  Settings, so set it to <strong>dry-run</strong> first.</li>
+</ul>
+
+<p>Other modes: <strong>guide</strong> shows you what to do, <strong>background</strong> works in
+one named app, and <strong>drive</strong> takes over the mouse and keyboard.</p>
+
+<h2>What works where</h2>
+
+<table>
+  <thead><tr><th>Computer</th><th>Modes</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td>Linux (x64)</td><td>dry-run, guide, background</td><td>Needs the PipeWire library. On Wayland you get a screen-share prompt for each task.</td></tr>
+    <tr><td>Windows (x64)</td><td>dry-run, guide, background</td><td></td></tr>
+    <tr><td>Mac (Apple silicon)</td><td>all four, including drive</td><td>Runs through Freefall.app. Keep it open and grant Screen Recording, Accessibility and Microphone. Give drive consent in the app.</td></tr>
+    <tr><td>Anything else</td><td colspan="2">Not supported.</td></tr>
+  </tbody>
+</table>
+
+<p>On Linux and Windows nobody is there to answer FreeFall's "are you sure?" questions mid-task,
+so they are always answered no.</p>
+
+<p>On a Mac, Session Manager hands each task to Freefall.app and does not wait for it: the task is
+started, and you read when it finished from the <code>desktop.status</code> op. The app asks you its
+"are you sure?" questions and you answer them there. Session Manager's model provider and hosted
+consent settings do not apply on a Mac, because the app owns them. If the app is closed, Session
+Manager opens it and waits up to 15 seconds; only if it still has no session is the task refused
+with <code>macos-use-freefall-app</code>. If FreeFall is not installed, the answer is
+<code>not-installed</code> — press Install first; Session Manager never downloads on its own.</p>
+
+<h2>Drive apps by voice</h2>
+
+<p>Start a voice message with the wake word <strong>computer</strong> ("computer, open the
+calculator and add 12 and 30") and Session Manager hands the rest to FreeFall instead of typing it
+into the terminal. You can also press the global voice hotkey while another app has focus: anything
+you say from that press goes to FreeFall, no wake word needed.</p>
+
+<p>On Wayland the default (XWayland) mode cannot catch keys pressed in Wayland apps. Bind an OS
+custom shortcut to the launcher with <code>--voice-toggle</code> (for example
+<code>npx claude-code-session-manager --voice-toggle</code>); it toggles recording without stealing
+focus. Or start Session Manager with <code>SM_OZONE_PLATFORM=wayland</code> so the hotkey goes
+through the desktop portal; the desktop may ask you once to allow the shortcut.</p>
+
+<p>Each task asks you to share your screen. When desktop control is off, a voice task falls back to
+the terminal as plain text.</p>
+
+<p>To stop a voice task, press <strong>Stop</strong> in Settings or have the agent call
+<code>desktop_stop</code>. FreeFall's own stop is <kbd>Esc</kbd> twice on Windows, macOS and X11,
+or <kbd>Super+Esc</kbd> on Wayland.</p>
+
+<h2>Stopping</h2>
+
+<p>Press <strong>Stop</strong> in the Desktop control panel, or have the agent call
+<code>desktop_stop</code>. FreeFall also has its own emergency stop: press <kbd>Esc</kbd> twice on
+Windows, macOS and X11, or <kbd>Super+Esc</kbd> on Wayland. Quitting Session Manager stops
+FreeFall too.</p>
+
+<aside class="manual-analogy"><strong>Think of it like this:</strong> a dry run is a driving
+lesson in a parked car. Only take the wheel once the plan looks right.</aside>

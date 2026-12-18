@@ -50,6 +50,7 @@ How to confirm a deploy landed is in [docs/deployment.md](docs/deployment.md). S
 | `public/` | Static files. `public/projects/<slug>/` holds published apps (do not edit) | Platform |
 | `packages/host-kit/` | Toolkit that apps in other repos use for sign-in and shared look | Platform |
 | `mcp-host-server/` | The `bilko-host` MCP that registers and publishes apps | Platform |
+| `mcp-registry/` | The `server.json` published to the official MCP Registry | Platform |
 | `scripts/` | Helper scripts for builds and maintenance (type-checked by `pnpm typecheck`) | Platform |
 | `ops/` | Server setup files: the disabled blog-watchdog systemd units | Platform |
 | `tests/` | Unit tests, run with `pnpm test` | Platform |

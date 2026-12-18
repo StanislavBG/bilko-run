@@ -15,6 +15,11 @@ import { getWalletCents } from '../services/wallet.js';
 import { bookFreeHour, freeHourRateOk, listFreeHourSlots } from '../services/free-hour-booking.js';
 import { readSessionIds } from '../session-identity.js';
 import { internalFlag } from '../internal-traffic.js';
+import { dbRun } from '../db.js';
+import { classifyVisitor } from '../services/analytics.js';
+
+export const MCP_TOOL_CALL_EVENT = 'mcp_tool_call';
+export const MCP_TOOL_CALL_TOOL = 'bilko-mcp';
 
 /**
  * Public project catalog: exactly the cards an anonymous visitor sees on
@@ -125,10 +130,36 @@ export function buildCatalogMcpServer(
   auth?: {
     email: string | null; ipHash: string; invalidKey?: boolean;
     ip?: string; sessionId?: string | null; visitorId?: string | null; isInternal?: 0 | 1;
+    ua?: string;
   },
   listOffers: ListOffers = availableOffers,
 ): McpServer {
   const server = new McpServer({ name: 'bilko-run-projects', version: '1.0.0' });
+
+  // One funnel_events row per tool call (never the arguments). Wrapping
+  // registerTool here covers every tool, including ones added by helpers.
+  const ua = (auth?.ua ?? '').slice(0, 200);
+  const clientClass = classifyVisitor(ua);
+  async function recordToolCall(name: string): Promise<void> {
+    try {
+      await dbRun(
+        'INSERT INTO funnel_events (event, tool, metadata, session_id, visitor_id, path, is_bot, is_internal) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        MCP_TOOL_CALL_EVENT, MCP_TOOL_CALL_TOOL,
+        JSON.stringify({ mcp_tool: name, client_class: clientClass, ua }),
+        auth?.sessionId ?? null, auth?.visitorId ?? null, '/mcp',
+        clientClass !== 'human' ? 1 : 0, auth?.isInternal ?? 0,
+      );
+    } catch (err) {
+      console.error('[mcp] tool call record failed', err);
+    }
+  }
+  const origRegister = server.registerTool.bind(server) as (...a: unknown[]) => unknown;
+  (server as unknown as { registerTool: (...a: unknown[]) => unknown }).registerTool = (...a: unknown[]) => {
+    const name = a[0] as string;
+    const handler = a[a.length - 1] as (...h: unknown[]) => unknown;
+    const wrapped = async (...h: unknown[]) => { await recordToolCall(name); return handler(...h); };
+    return origRegister(...a.slice(0, -1), wrapped);
+  };
 
   server.registerTool(
     'list_projects',
@@ -343,7 +374,8 @@ export function registerProjectCatalogRoutes(
     }
     const { sessionId, visitorId } = readSessionIds(req.headers.cookie);
     const server = buildCatalogMcpServer(
-      { email, ipHash: hashIp(req.ip), invalidKey, ip: req.ip, sessionId, visitorId, isInternal: internalFlag(req) },
+      { email, ipHash: hashIp(req.ip), invalidKey, ip: req.ip, sessionId, visitorId, isInternal: internalFlag(req),
+        ua: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '' },
       listOffers,
     );
     const transport = new WebStandardStreamableHTTPServerTransport({

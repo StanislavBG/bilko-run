@@ -335,7 +335,9 @@ export function registerAdminSessionRoutes(app: FastifyInstance): void {
     const admin = await requireAdmin(req, reply);
     if (!admin) return;
 
-    const q = (req.query ?? {}) as { days?: string; email?: string; visitor?: string; app?: string; limit?: string };
+    const q = (req.query ?? {}) as {
+      days?: string; email?: string; visitor?: string; app?: string; limit?: string; utm_source?: string; utm_medium?: string;
+    };
     const days = intParam(q.days, 1, 1, 30);
     const limit = intParam(q.limit, 50, 1, 200);
     const since = Date.now() - days * 86_400_000;
@@ -344,6 +346,9 @@ export function registerAdminSessionRoutes(app: FastifyInstance): void {
     const params: (string | number)[] = [since];
     if (q.email) { where.push('s.email = ?'); params.push(String(q.email).slice(0, 320)); }
     if (q.visitor) { where.push('s.visitor_id = ?'); params.push(String(q.visitor).slice(0, 200)); }
+    // Exact matches on the stored UTM columns, applied before LIMIT so a channel count is not cut by other traffic.
+    if (q.utm_source) { where.push('s.utm_source = ?'); params.push(String(q.utm_source).slice(0, 200)); }
+    if (q.utm_medium) { where.push('s.utm_medium = ?'); params.push(String(q.utm_medium).slice(0, 200)); }
     if (q.app !== undefined) {
       if (!APP_FILTER_RE.test(String(q.app))) return reply.status(400).send({ error: 'Invalid app.' });
       const slug = String(q.app);
@@ -394,7 +399,9 @@ export function registerAdminSessionRoutes(app: FastifyInstance): void {
         `NOT EXISTS (SELECT 1 FROM app_errors e WHERE e.session_id = s.session_id AND e.is_bot = 1)`,
       );
     }
-    params.push(limit);
+    const whereSql = where.join(' AND ');
+    // Every matching session, ignoring LIMIT, so a caller can tell when the list was cut.
+    const totalP = dbGet<{ n: number }>(`SELECT COUNT(*) AS n FROM sessions s WHERE ${whereSql}`, ...params);
 
     const rows = await dbAll<SessionRow>(
       `SELECT s.session_id, s.visitor_id, s.email, s.started_at, s.ended_at,
@@ -404,16 +411,17 @@ export function registerAdminSessionRoutes(app: FastifyInstance): void {
               (SELECT COUNT(*) FROM funnel_events f WHERE f.session_id = s.session_id) AS event_count,
               (SELECT COUNT(*) FROM app_errors e WHERE e.session_id = s.session_id) AS error_count
          FROM sessions s
-        WHERE ${where.join(' AND ')}
+        WHERE ${whereSql}
         ORDER BY s.started_at DESC
         LIMIT ?`,
-      ...params,
+      ...params, limit,
     );
 
     const ids = rows.map(r => r.session_id);
-    const [ownerIds, appsBySession, flagsBySession] = await Promise.all([
-      ownerIdsP, appsForSessions(ids), sessionFlags(ids),
+    const [ownerIds, appsBySession, flagsBySession, totalRow] = await Promise.all([
+      ownerIdsP, appsForSessions(ids), sessionFlags(ids), totalP,
     ]);
+    const total = Number(totalRow?.n ?? rows.length);
 
     return {
       sessions: rows.map(r => ({
@@ -448,6 +456,8 @@ export function registerAdminSessionRoutes(app: FastifyInstance): void {
         internal: flagsBySession.get(r.session_id)?.internal ?? false,
         bot: flagsBySession.get(r.session_id)?.bot ?? false,
       })),
+      total,
+      truncated: total > rows.length,
       filters: {
         mine: filters.excludeMine ? 'exclude' : 'include',
         bots: filters.excludeBots ? 'exclude' : 'include',

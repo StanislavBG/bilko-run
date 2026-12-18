@@ -184,6 +184,48 @@ describe('admin sessions', () => {
     expect(byId.get(SID2)).toMatchObject({ utm_source: null, utm_medium: null, utm_campaign: null });
   });
 
+  it('filters by utm_source and utm_medium before the limit and reports total and truncated', async () => {
+    const now = Date.now();
+    // Five newer untagged sessions, so limit=2 without the filter would never reach the tagged ones.
+    for (let i = 0; i < 5; i++) {
+      await dbRun(
+        `INSERT INTO sessions (session_id, visitor_id, started_at, ended_at, page_count) VALUES (?, ?, ?, ?, 1)`,
+        `aaaaaaaa-aaaa-4aaa-8aaa-00000000000${i}`, VID, now - 1000 * (i + 1), now - 1000 * (i + 1));
+    }
+    await dbRun(`UPDATE sessions SET utm_source = 'burrow', utm_medium = 'post' WHERE session_id = ?`, SID);
+    await dbRun(`UPDATE sessions SET utm_source = 'burrow', utm_medium = 'reply' WHERE session_id = ?`, SID2);
+
+    const all = (await app.inject({ method: 'GET', url: '/api/admin/sessions?limit=2' })).json();
+    expect(all.sessions).toHaveLength(2);
+    expect(all).toMatchObject({ total: 7, truncated: true });
+
+    const src = (await app.inject({ method: 'GET', url: '/api/admin/sessions?days=7&utm_source=burrow&limit=2' })).json();
+    expect(src.sessions.map((s: any) => s.session_id)).toEqual([SID, SID2]);
+    expect(src).toMatchObject({ total: 2, truncated: false });
+
+    const cut = (await app.inject({ method: 'GET', url: '/api/admin/sessions?utm_source=burrow&limit=1' })).json();
+    expect(cut.sessions.map((s: any) => s.session_id)).toEqual([SID]);
+    expect(cut).toMatchObject({ total: 2, truncated: true });
+
+    const med = (await app.inject({ method: 'GET', url: '/api/admin/sessions?utm_source=burrow&utm_medium=reply' })).json();
+    expect(med.sessions.map((s: any) => s.session_id)).toEqual([SID2]);
+    expect(med.total).toBe(1);
+
+    const none = (await app.inject({ method: 'GET', url: '/api/admin/sessions?utm_source=other' })).json();
+    expect(none).toMatchObject({ sessions: [], total: 0, truncated: false });
+  });
+
+  it('total honours the mine, bots and app filters', async () => {
+    await dbRun(`UPDATE sessions SET utm_source = 'burrow' WHERE session_id IN (?, ?)`, SID, SID2);
+    await dbRun(`UPDATE page_views SET is_bot = 1, date = ? WHERE session_id = ?`, new Date().toISOString().slice(0, 10), SID2);
+    const res = (await app.inject({ method: 'GET', url: '/api/admin/sessions?utm_source=burrow&bots=exclude' })).json();
+    expect(res.sessions.map((s: any) => s.session_id)).toEqual([SID]);
+    expect(res.total).toBe(1);
+    const byApp = (await app.inject({ method: 'GET', url: '/api/admin/sessions?utm_source=burrow&app=sudoku' })).json();
+    expect(byApp.sessions.map((s: any) => s.session_id)).toEqual([SID]);
+    expect(byApp.total).toBe(1);
+  });
+
   it('returns counts, mine/bot flags and stored view referrer hosts on the session detail', async () => {
     await dbRun(`UPDATE page_views SET referrer_host = 'news.example' WHERE session_id = ?`, SID);
     const res = await app.inject({ method: 'GET', url: `/api/admin/sessions/${SID}` });

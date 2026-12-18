@@ -483,3 +483,13 @@ export async function checkoutStartsReport(opts) {
     const report = { source: baseUrl(), window, totals, listed: num(b.listed), truncated: b.truncated === true, starts };
     return scrubEmails(report);
 }
+/** GET /api/admin/mcp-usage: daily /mcp requests, distinct clients, and MCP tool calls, returned unchanged (nothing filtered). */
+export async function mcpUsageReport(opts) {
+    const p = new URLSearchParams();
+    p.set('days', String(opts.days ?? 7));
+    const body = await adminGet(`/api/admin/mcp-usage?${p.toString()}`);
+    if (!body) {
+        throw new Error('bilko.run returned 404 for /api/admin/mcp-usage (the host predates mcp_usage_report; deploy the host first)');
+    }
+    return body;
+}

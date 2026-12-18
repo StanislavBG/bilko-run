@@ -1,10 +1,10 @@
-// The visitor-analytics report tools: traffic_report, funnel_report, flows_report, sessions_report and checkout_starts_report. Siblings read
+// The visitor-analytics report tools: traffic_report, funnel_report, flows_report, sessions_report, checkout_starts_report and mcp_usage_report. Siblings read
 // their funnels through these, so each one counts real visitors by default (the owner and automation left out), names
 // exactly what it excludes, and has a raw opt-out. The exclusions themselves live in the host: server/traffic-filters.ts,
 // server/routes/admin-sessions.ts, server/routes/admin-observability.ts and server/routes/admin-funnel.ts.
 // flows_report also counts prod telemetry only (env=prod) unless asked; that filter is server/routes/telemetry.ts.
 import { z } from 'zod';
-import { baseUrl, trafficReport, funnelReport, flowsReport, sessionsReport, sessionDetail, checkoutStartsReport, SESSION_ID_RE } from './errors-report.js';
+import { baseUrl, trafficReport, funnelReport, flowsReport, sessionsReport, sessionDetail, checkoutStartsReport, mcpUsageReport, SESSION_ID_RE } from './errors-report.js';
 import { ok, err } from './tool-result.js';
 export const ADMIN_KEY = 'with the admin key (BILKO_ADMIN_KEY or ~/.config/bilko-host/admin-key)';
 const APP_SLUG = /^[a-z0-9][a-z0-9._-]{0,59}$/i;
@@ -199,6 +199,24 @@ export function registerReportTools(server) {
     }, async ({ days, limit, timeline }) => {
         try {
             return ok(JSON.stringify(await checkoutStartsReport({ days, limit, timeline }), null, 2));
+        }
+        catch (e) {
+            return err(e.message);
+        }
+    });
+    // 15) mcp_usage_report ─────────────────────────────────────────────────
+    server.registerTool('mcp_usage_report', {
+        title: 'bilko.run /mcp usage by day',
+        description: `Read-only. Calls the bilko.run admin API (GET /api/admin/mcp-usage) ${ADMIN_KEY} and returns its JSON unchanged. ` +
+            'Returns days, from, generatedAt, daily (newest first: date, mcpRequests = /mcp requests, mcpClients = distinct visitors, ' +
+            'clients = [{ clientClass, internal, count }], toolCalls = [{ tool, clientClass, internal, count }]) and totals (mcpRequests, toolCalls per tool). ' +
+            'Nothing is filtered: owner/internal traffic and automation are labeled by internal and clientClass, never dropped.',
+        inputSchema: {
+            days: z.number().int().min(1).max(90).default(7).describe('Window in days (1-90). Default 7.'),
+        },
+    }, async ({ days }) => {
+        try {
+            return ok(JSON.stringify(await mcpUsageReport({ days }), null, 2));
         }
         catch (e) {
             return err(e.message);

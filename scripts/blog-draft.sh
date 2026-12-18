@@ -206,13 +206,28 @@ if [[ $RC -ne 0 ]]; then
   fi
   FIRST_SLUG="$(jq -r .slug "$ART/draft-meta.json")"
   FIRST_CATEGORY="$(jq -r .category "$ART/draft-meta.json")"
-  # The rewrite reply names its own images; drop the first draft's so none is left unreferenced.
-  rm -rf "$OUT/images"
+  # The rewrite reply names its own images. Set the first draft's aside so none is left
+  # unreferenced, then restore only those the rewritten post.md still points to but the reply
+  # did not send again (a rewrite often keeps the reference and omits the image).
+  FIRST_IMAGES="$ART/first-draft-images"
+  rm -rf "$FIRST_IMAGES"
+  if [[ -d "$OUT/images" ]]; then
+    mv "$OUT/images" "$FIRST_IMAGES" || fail "cannot set the first draft's images aside"
+  fi
   apply_reply "$REWRITE_REPLY"
   RC=$?
   [[ $RC -eq 0 ]] || fail "bad rewrite reply: ${APPLY_OUT:-skipped}"
   [[ "$(jq -r .slug "$ART/draft-meta.json")" == "$FIRST_SLUG" ]] \
     || fail "rewrite changed the slug ($FIRST_SLUG -> $(jq -r .slug "$ART/draft-meta.json")); it must keep it"
+  while IFS= read -r ref; do
+    file="${ref##*/}"
+    [[ "$ref" == "/blog-images/$FIRST_SLUG/$file" && "$file" == *.jpg && "$file" != .* ]] || continue
+    if [[ ! -f "$OUT/images/$file" && -f "$FIRST_IMAGES/$file" ]]; then
+      mkdir -p "$OUT/images" && cp "$FIRST_IMAGES/$file" "$OUT/images/$file" \
+        || fail "cannot restore the first draft's image $file"
+    fi
+  done < <(grep -o '/blog-images/[^) "]*' "$OUT/post.md" || true)
+  rm -rf "$FIRST_IMAGES"
   [[ "$(jq -r .category "$ART/draft-meta.json")" == "$FIRST_CATEGORY" ]] \
     || fail "rewrite changed the category ($FIRST_CATEGORY -> $(jq -r .category "$ART/draft-meta.json")); it must keep it"
   check_post

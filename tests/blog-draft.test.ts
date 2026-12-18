@@ -64,6 +64,7 @@ const text = {
   newslug: draft('public-one', { slug: 'other-slug' }),
   newcategory: draft('public-one', { category: 'Deep Dive' }),
   noimage: draft('public-one', { images: [] }),
+  keepref: draft('public-one', { images: [], body: 'Body text.\\n\\n![Home](/blog-images/shipped-it/public-one-home.jpg)' }),
   badslug: draft('public-one', { slug: 'Bad Slug' }),
   foreignimage: draft('public-one', { images: [{ file: 'public-two-home.jpg', alt: 'x', caption: '' }] }),
   skipped: JSON.stringify({ status: 'skipped', reason: 'all projects on cooldown' }),
@@ -418,6 +419,15 @@ describe('blog-draft.sh', () => {
     const r = run('drafted', undefined, { FAKE_READABILITY_SEQ: '1 0', FAKE_REWRITE_MODE: 'noimage' });
     expect(r.status).toBe(0);
     expect(existsSync(join(out, 'images', 'public-one-home.jpg'))).toBe(false);
+  });
+
+  it('a rewrite that keeps an image reference but omits the image restores the first draft\'s file', () => {
+    const r = run('drafted', undefined, { FAKE_READABILITY_SEQ: '1 0', FAKE_REWRITE_MODE: 'keepref' });
+    expect(r.status).toBe(0);
+    expect(result()).toMatchObject({ status: 'drafted', slug: 'shipped-it' });
+    expect(readFileSync(join(out, 'post.md'), 'utf8')).toContain('/blog-images/shipped-it/public-one-home.jpg');
+    expect(existsSync(join(out, 'images', 'public-one-home.jpg'))).toBe(true);
+    expect(readdirSync(join(out, 'images'))).toEqual(['public-one-home.jpg']);
   });
 
   it.each(['fail', 'malformed', 'nonpublic'])('%s: error with no rewrite call', (mode) => {

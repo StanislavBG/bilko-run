@@ -214,10 +214,6 @@ export function registerObservabilityRoutes(app: FastifyInstance): void {
     return { env, rows, globalAlerts, desktopApps, latestKit, generatedAt: Math.floor(Date.now() / 1000) };
   });
 
-  // Server-side traffic report from page_hits. Human aggregates exclude bots and
-  // error responses; botHits always counts bots, and `recent` and byClass include
-  // them (flagged) unless bots=exclude. mine=exclude (legacy alias self=exclude)
-  // drops the owner's hits and clicks from every page_hits/click_events query.
   // MCP usage per UTC day: /mcp requests and clients from page_hits, tool calls from
   // mcp_tool_call funnel events. Nothing is dropped; owner rows carry internal=true.
   app.get('/api/admin/mcp-usage', async (req, reply) => {
@@ -289,6 +285,10 @@ export function registerObservabilityRoutes(app: FastifyInstance): void {
     };
   });
 
+  // Server-side traffic report from page_hits. Human aggregates exclude bots and
+  // error responses; botHits always counts bots, and `recent` and byClass include
+  // them (flagged) unless bots=exclude. mine=exclude (legacy alias self=exclude)
+  // drops the owner's hits and clicks from every page_hits/click_events query.
   app.get('/api/admin/traffic', async (req, reply) => {
     const email = await requireAdmin(req, reply);
     if (!email) return;

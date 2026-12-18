@@ -218,6 +218,14 @@ describe('traffic_report excludes the owner by default', () => {
       '/api/admin/traffic?days=7&mine=exclude&bots=exclude',
     ]);
   });
+
+  it('forwards path as a query param and rejects one without a leading slash', async () => {
+    await call('traffic_report', { days: 7, path: '/products/session-manager' });
+    expect(sent()).toEqual(['/api/admin/traffic?days=7&path=%2Fproducts%2Fsession-manager&mine=exclude&bots=include']);
+    const bad = await call('traffic_report', { days: 7, path: 'products' });
+    expect(bad.isError).toBe(true);
+    expect(sent()).toHaveLength(1);
+  });
 });
 
 describe('funnel_report keeps the host defaults', () => {

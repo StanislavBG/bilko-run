@@ -194,7 +194,7 @@ From your own repo, read your app's numbers with the `bilko-host` MCP report too
 | `flows_report` | `GET /api/admin/flows` | `mine=exclude&bots=exclude&env=prod` | `includeMine: true` sends `mine=include`; `includeBots: true` sends `bots=include`; `env: 'dev'`, `'test'` or `'all'` sends that `env` |
 | `sessions_report` | `GET /api/admin/sessions` (`/:id` for timelines) | `mine=exclude&bots=exclude` | `includeMine` / `includeBots`, as `flows_report`; no `env` filter |
 | `checkout_starts_report` | `GET /api/admin/checkout-starts` (`/api/admin/sessions/:id` for timelines) | `days=7`; every checkout start listed, newest first, each with its `label` (human, automated or unlabeled) and `labelReasons`, `counted`, `mine` marks (`mineReasons`), its `session` or a `sessionNote` saying why there is none, and for agent-buy starts a `hit`: the `/buy/<offer>` page hit matched by IP hash and time, never the IP or user agent | `days` (1–90), `limit` (1–1000); `timeline: true` adds each start's session timeline (at most 50 sessions) |
-| `traffic_report` | `GET /api/admin/traffic` | `mine=exclude&bots=include` | `excludeSelf: false` sends `mine=include`; `includeBots: false` sends `bots=exclude` |
+| `traffic_report` | `GET /api/admin/traffic` | `mine=exclude&bots=include` | `excludeSelf: false` sends `mine=include`; `includeBots: false` sends `bots=exclude`; `path` sends `path=` |
 | `funnel_report` | `GET /api/admin/funnel` | owner and bot sessions excluded (the host's defaults) | none |
 | `errors_report` | `GET /api/admin/observability/errors` | `days=1&env=prod`; errors grouped by app + signature, with counts, first/last seen, versions and a sample | `days`, `app`, `limit`; `env: 'dev'`, `'test'` or `'all'` sends that `env` |
 | `error_detail` | `GET /api/admin/observability/errors/:id` | one `app_errors` row by `id` | none |
@@ -270,7 +270,9 @@ The dashboard's UNIQUE VISITORS tile (`src/pages/admin/command/useCommandData.ts
 
 ### Weekly visitors (byWeek)
 
-`GET /api/admin/traffic` returns `byWeek`: 4 rows `{start, end, visitors}`, oldest first, for the rolling 7-day windows `[now-7(k+1)d, now-7kd)` (k = 3..0; the newest also includes `now`). Each row is `COUNT(DISTINCT COALESCE(visitor_id, visitor_hash))` under the same filter as `totals.visitors` (human, status < 400, `slug`, `mine`). The rows ignore `days`, and the newest equals `totals.visitors` of the `days=7` report. Use it for "human visitors per week": summing `byDay.visitors` counts a visitor once per day, and the `visitors` list stops at 100 rows. `traffic_report` passes it through as `byWeek`.
+`GET /api/admin/traffic` returns `byWeek`: 4 rows `{start, end, visitors}`, oldest first, for the rolling 7-day windows `[now-7(k+1)d, now-7kd)` (k = 3..0; the newest also includes `now`). Each row is `COUNT(DISTINCT COALESCE(visitor_id, visitor_hash))` under the same filter as `totals.visitors` (human, status < 400, `slug`, `path`, `mine`). The rows ignore `days`, and the newest equals `totals.visitors` of the `days=7` report. Use it for "human visitors per week": summing `byDay.visitors` counts a visitor once per day, and the `visitors` list stops at 100 rows. `traffic_report` passes it through as `byWeek`.
+
+`path=<page path>` (or `path` on `traffic_report`) scopes every page_hits and click_events aggregate (totals, byDay, byWeek, topPages, topClicks, quality, visitors) to one exact page, such as `/products/session-manager`. It matches the path with and without a trailing slash, never as a prefix, and can combine with `slug`. Max 200 characters and must start with `/` (else 400). The response echoes it as `filters.path` (null without the param); a host without the filter omits `filters.path`, so a caller that needs the filter checks the echo.
 
 ### Why visitors can exceed sessions
 

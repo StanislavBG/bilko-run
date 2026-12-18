@@ -221,9 +221,22 @@ export function registerObservabilityRoutes(app: FastifyInstance): void {
     const email = await requireAdmin(req, reply);
     if (!email) return;
 
-    const q = req.query as { days?: string; slug?: string };
+    const q = req.query as { days?: string; slug?: string; path?: string };
     const days = Math.min(Math.max(parseInt(q.days || '7', 10) || 7, 1), 90);
     const slug = q.slug ? q.slug.slice(0, 100) : null;
+    // path: one exact page path (e.g. /products/session-manager), matched with and
+    // without a trailing slash. No prefix or wildcard matching.
+    const rawPath = typeof q.path === 'string' ? q.path.trim() : '';
+    if (rawPath && (!rawPath.startsWith('/') || rawPath.length > 200)) {
+      return reply.code(400).send({ error: 'path must start with / and be at most 200 characters' });
+    }
+    const pagePath = rawPath || null;
+    const pathVariants: string[] = [];
+    if (pagePath) {
+      const bare = pagePath.length > 1 ? pagePath.replace(/\/+$/, '') || '/' : pagePath;
+      pathVariants.push(bare);
+      if (bare !== '/') pathVariants.push(`${bare}/`);
+    }
     const now = Date.now();
     const since = now - days * 86_400_000;
 
@@ -232,8 +245,11 @@ export function registerObservabilityRoutes(app: FastifyInstance): void {
     const ownerIds = await loadOwnerIds();
     const mineExcl = filters.excludeMine ? mineExclusionSql(ownerIds, MINE_COLS) : NO_SQL;
     const mineMatch = mineMatchSql(ownerIds, MINE_COLS);
-    const slugOnlySql = slug ? ' AND slug = ?' : '';
-    const slugOnlyArgs: string[] = slug ? [slug] : [];
+    // slugOnlySql carries the scope filters (slug, path); page_hits and click_events
+    // both have slug and path columns.
+    const slugOnlySql = (slug ? ' AND slug = ?' : '')
+      + (pathVariants.length ? ` AND path IN (${pathVariants.map(() => '?').join(', ')})` : '');
+    const slugOnlyArgs: string[] = [...(slug ? [slug] : []), ...pathVariants];
     // Every query appends slugSql right after `ts_ms >= ?`, so the mine clause rides
     // on it and its args follow the slug arg in placeholder order.
     const slugSql = slugOnlySql + mineExcl.sql;
@@ -342,7 +358,7 @@ export function registerObservabilityRoutes(app: FastifyInstance): void {
         since, ...slugArgs,
       ), []),
       // The owner's human hits in the window whatever the toggles, so the console
-      // can say how much MINE hides; slug-only, never the mine exclusion.
+      // can say how much MINE hides; slug/path scope only, never the mine exclusion.
       safeQuery(() => dbGet<{ n: number }>(
         `SELECT COUNT(*) AS n FROM page_hits
           WHERE ts_ms >= ? AND is_bot = 0 AND status < 400${slugOnlySql}${mineMatch.sql}`,
@@ -532,6 +548,7 @@ export function registerObservabilityRoutes(app: FastifyInstance): void {
         mine: toggle(filters.excludeMine),
         bots: toggle(filters.excludeBots),
         mineHits: mineRow?.n ?? 0,
+        path: pagePath,
       },
       earliestDate: earliest?.d ?? null,
       generatedAt: Math.floor(Date.now() / 1000),

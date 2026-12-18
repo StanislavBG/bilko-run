@@ -738,7 +738,7 @@ describe('GET /api/admin/traffic mine and bots filters', () => {
       '/p/stranger': false,
       '/p/bot': false,
     });
-    expect(body.filters).toEqual({ mine: 'include', bots: 'include', mineHits: 3 });
+    expect(body.filters).toEqual({ mine: 'include', bots: 'include', mineHits: 3, path: null });
   });
 
   it('mine=exclude and self=exclude both drop the three owner hits from totals, visitors and recent', async () => {
@@ -749,7 +749,7 @@ describe('GET /api/admin/traffic mine and bots filters', () => {
     expect(mine.visitors.map((v: { visitorId: string }) => v.visitorId)).toEqual(['str-h']);
     expect(recentPaths(mine)).toEqual(['/p/bot', '/p/stranger']);
     expect((mine.recent as RecentHit[]).some(r => r.isMine)).toBe(false);
-    expect(mine.filters).toEqual({ mine: 'exclude', bots: 'include', mineHits: 3 });
+    expect(mine.filters).toEqual({ mine: 'exclude', bots: 'include', mineHits: 3, path: null });
 
     const self = await traffic('?self=exclude');
     expect(withoutClock(self)).toEqual(withoutClock(mine));
@@ -770,11 +770,11 @@ describe('GET /api/admin/traffic mine and bots filters', () => {
     expect(byClass.find(c => c.class === 'human')).toEqual({ class: 'human', hits: 4, visitors: 3 });
     expect(byClass.filter(c => c.class !== 'human' && c.hits !== 0)).toEqual([]);
     expect((body.topPagesByClass as ClassRow[]).filter(r => r.class !== 'human')).toEqual([]);
-    expect(body.filters).toEqual({ mine: 'include', bots: 'exclude', mineHits: 3 });
+    expect(body.filters).toEqual({ mine: 'include', bots: 'exclude', mineHits: 3, path: null });
 
     const both = await traffic('?mine=exclude&bots=exclude');
     expect(recentPaths(both)).toEqual(['/p/stranger']);
-    expect(both.filters).toEqual({ mine: 'exclude', bots: 'exclude', mineHits: 3 });
+    expect(both.filters).toEqual({ mine: 'exclude', bots: 'exclude', mineHits: 3, path: null });
   });
 
   it('binds the mine clause after the slug, and mineHits follows the slug', async () => {

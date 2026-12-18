@@ -185,6 +185,8 @@ export async function trafficReport(opts) {
     p.set('days', String(opts.days));
     if (opts.slug)
         p.set('slug', opts.slug);
+    if (opts.path)
+        p.set('path', opts.path);
     p.set('mine', toggle(!requested.excludeSelf));
     p.set('bots', toggle(requested.includeBots));
     const body = await adminGet(`/api/admin/traffic?${p.toString()}`);

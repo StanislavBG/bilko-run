@@ -58,11 +58,19 @@ export function registerReportTools(server: McpServer): void {
         '`visitors.confirmed` counts human visitors whose browser ran the page script or kept the bilko_vid cookie, and `visitors.unverified` is the rest of `visitors.human` (both null from an older host). ' +
         `excludeSelf defaults to true and sends mine=exclude, which drops ${OWNER} from every count; excludeSelf: false sends mine=include. ` +
         'includeBots defaults to true and sends bots=include, because the human aggregates already exclude bot hits (UA-flagged, HeadlessChrome/Playwright included, or re-flagged after a navigator.webdriver page view); includeBots: false sends bots=exclude, which only trims byClass/topPagesByClass to the non-bot classes. ' +
-        "`window` echoes the request. `filters` echoes what the host applied ({ mine, bots, mineHits: the owner's human hits in the window }); null from a host older than these filters. " +
+        "`window` echoes the request. `filters` echoes what the host applied ({ mine, bots, mineHits: the owner's human hits in the window, path: the page-path filter or null }); null from a host older than these filters. " +
         SOURCE,
       inputSchema: {
         days: z.number().int().positive().default(30).describe('Trailing window in days. Default 30 (host caps at 90).'),
         slug: z.string().optional().describe('Restrict to one /projects/<slug>/ app.'),
+        path: z
+          .string()
+          .startsWith('/')
+          .max(200)
+          .optional()
+          .describe(
+            'Restrict to one exact page path, e.g. /products/session-manager (matched with and without a trailing slash; no prefix or wildcard). Applies to totals, byDay, byWeek, topClicks and quality. Check filters.path: a host older than this filter omits it and returns the unfiltered report.',
+          ),
         excludeSelf: z
           .boolean()
           .default(true)
@@ -75,9 +83,9 @@ export function registerReportTools(server: McpServer): void {
           ),
       },
     },
-    async ({ days, slug, excludeSelf, includeBots }) => {
+    async ({ days, slug, path, excludeSelf, includeBots }) => {
       try {
-        return ok(JSON.stringify(await trafficReport({ days, slug, excludeSelf, includeBots }), null, 2));
+        return ok(JSON.stringify(await trafficReport({ days, slug, path, excludeSelf, includeBots }), null, 2));
       } catch (e: unknown) {
         return err((e as Error).message);
       }

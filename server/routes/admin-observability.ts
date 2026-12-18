@@ -7,7 +7,8 @@ import { requireAdmin } from '../clerk.js';
 import { parseEnvSelector, envPredicate, seedRollup } from './telemetry.js';
 import { computeDrift } from '../../shared/manifest-schema.js';
 import { flushEgress, topEgress, topEgressBySlug, topStaticAssets, earliestEgressDate, dayKey } from '../egress.js';
-import { VISITOR_CLASSES } from '../services/analytics.js';
+import { VISITOR_CLASSES, classifyVisitor } from '../services/analytics.js';
+import { MCP_TOOL_CALL_EVENT, MCP_TOOL_CALL_TOOL } from './project-catalog.js';
 import {
   parseTrafficFilters, loadOwnerIds, mineExclusionSql, mineMatchSql, isOwnerRow,
   type MineColumns, type SqlFragment,
@@ -217,6 +218,77 @@ export function registerObservabilityRoutes(app: FastifyInstance): void {
   // error responses; botHits always counts bots, and `recent` and byClass include
   // them (flagged) unless bots=exclude. mine=exclude (legacy alias self=exclude)
   // drops the owner's hits and clicks from every page_hits/click_events query.
+  // MCP usage per UTC day: /mcp requests and clients from page_hits, tool calls from
+  // mcp_tool_call funnel events. Nothing is dropped; owner rows carry internal=true.
+  app.get('/api/admin/mcp-usage', async (req, reply) => {
+    const email = await requireAdmin(req, reply);
+    if (!email) return;
+
+    const q = req.query as { days?: string };
+    const days = Math.min(Math.max(parseInt(q.days || '7', 10) || 7, 1), 90);
+    const now = Date.now();
+    const dates: string[] = [];
+    for (let i = 0; i < days; i++) dates.push(dayKey(now - i * 86_400_000));
+    const from = dates[dates.length - 1];
+
+    const [hitRows, toolRows] = await Promise.all([
+      dbAll<{ date: string; visitor_hash: string | null; ua: string | null; internal: number; n: number }>(
+        `SELECT date, visitor_hash, MAX(COALESCE(ua, '')) AS ua, COUNT(*) AS n,
+                MAX(CASE WHEN COALESCE(is_internal, 0) = 1 OR COALESCE(is_admin, 0) = 1 THEN 1 ELSE 0 END) AS internal
+           FROM page_hits WHERE path = ? AND date >= ?
+          GROUP BY date, visitor_hash`,
+        '/mcp', from,
+      ),
+      dbAll<{ date: string; tool: string | null; client_class: string | null; is_internal: number | null; n: number }>(
+        `SELECT date(created_at) AS date, json_extract(metadata, '$.mcp_tool') AS tool,
+                json_extract(metadata, '$.client_class') AS client_class, is_internal, COUNT(*) AS n
+           FROM funnel_events WHERE event = ? AND tool = ? AND date(created_at) >= ?
+          GROUP BY date(created_at), tool, client_class, is_internal`,
+        MCP_TOOL_CALL_EVENT, MCP_TOOL_CALL_TOOL, from,
+      ),
+    ]);
+
+    type Day = {
+      date: string; mcpRequests: number; mcpClients: number;
+      clients: { clientClass: string; internal: boolean; count: number }[];
+      toolCalls: { tool: string; clientClass: string; internal: boolean; count: number }[];
+    };
+    const byDate = new Map<string, Day>(dates.map(d => [d, { date: d, mcpRequests: 0, mcpClients: 0, clients: [], toolCalls: [] }]));
+    let totalRequests = 0;
+    for (const r of hitRows) {
+      const day = byDate.get(r.date);
+      if (!day) continue;
+      const n = Number(r.n);
+      day.mcpRequests += n;
+      day.mcpClients += 1;
+      totalRequests += n;
+      const clientClass = classifyVisitor(r.ua ?? '');
+      const internal = Number(r.internal) === 1;
+      const existing = day.clients.find(c => c.clientClass === clientClass && c.internal === internal);
+      if (existing) existing.count += 1;
+      else day.clients.push({ clientClass, internal, count: 1 });
+    }
+    const toolTotals: Record<string, number> = {};
+    for (const r of toolRows) {
+      const day = byDate.get(r.date);
+      if (!day) continue;
+      const tool = r.tool ?? 'unknown';
+      const n = Number(r.n);
+      day.toolCalls.push({ tool, clientClass: r.client_class ?? 'unknown', internal: Number(r.is_internal) === 1, count: n });
+      toolTotals[tool] = (toolTotals[tool] ?? 0) + n;
+    }
+    for (const day of byDate.values()) {
+      day.clients.sort((a, b) => b.count - a.count || a.clientClass.localeCompare(b.clientClass));
+      day.toolCalls.sort((a, b) => b.count - a.count || a.tool.localeCompare(b.tool));
+    }
+
+    return {
+      days, from, generatedAt: Math.floor(now / 1000),
+      daily: dates.map(d => byDate.get(d)!),
+      totals: { mcpRequests: totalRequests, toolCalls: toolTotals },
+    };
+  });
+
   app.get('/api/admin/traffic', async (req, reply) => {
     const email = await requireAdmin(req, reply);
     if (!email) return;

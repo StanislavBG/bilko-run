@@ -169,3 +169,13 @@ No script in the sibling repos holds this today; check the owner's local scripts
 
 1. Run `TURSO_DATABASE_URL=… TURSO_AUTH_TOKEN=… pnpm admin-key:mint --install`. It mints a new `bka_` key, revokes older live keys with the same label, and writes the file at `~/.config/bilko-host/admin-key`. The key is never printed.
 2. Verify: `GET /api/admin/secrets` with the new key as Bearer returns 200; the old key returns 401.
+
+### MCP Registry publish key
+
+- The Ed25519 private key lives only at `~/.config/bilko-host/mcp-registry-key.pem` (mode 600). It is never committed.
+- The public half is `MCP_REGISTRY_AUTH` in `server/routes/agent-storefront.ts`, served at `GET /.well-known/mcp-registry-auth`. It is public by design.
+
+1. Generate a new key: `openssl genpkey -algorithm Ed25519 -out ~/.config/bilko-host/mcp-registry-key.pem && chmod 600 ~/.config/bilko-host/mcp-registry-key.pem`.
+2. Get the base64 public key: `openssl pkey -in ~/.config/bilko-host/mcp-registry-key.pem -pubout -outform DER | tail -c 32 | base64`. Set `MCP_REGISTRY_AUTH` to `v=MCPv1; k=ed25519; p=<that value>`.
+3. Commit, push and deploy. Verify `GET https://bilko.run/.well-known/mcp-registry-auth` returns the new line.
+4. Get the hex private key: `openssl pkey -in ~/.config/bilko-host/mcp-registry-key.pem -outform DER | tail -c 32 | xxd -p -c 64`. Run `MCP_PRIVATE_KEY=<hex> mcp-publisher login http --domain bilko.run`, then `mcp-publisher publish mcp-registry/server.json`.

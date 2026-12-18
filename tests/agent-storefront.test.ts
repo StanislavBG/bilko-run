@@ -6,7 +6,7 @@ import Fastify from 'fastify';
 import { buildCatalogMcpServer } from '../server/routes/project-catalog.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { buildLlmsTxt, registerAgentStorefrontRoutes } from '../server/routes/agent-storefront.js';
+import { buildLlmsTxt, MCP_REGISTRY_AUTH, registerAgentStorefrontRoutes } from '../server/routes/agent-storefront.js';
 import { AGENT_OFFERS, formatPrice } from '../shared/agent-offers.js';
 import { buildCatalog, catalogProjectsOf } from '../src/data/projectCatalog.js';
 import type { RegistryProject } from '../mcp-host-server/src/contract/registry.js';
@@ -154,5 +154,33 @@ describe('/llms.txt reads the registry snapshot', () => {
       await refreshRegistry();
     }
     expect(buildLlmsTxt(AGENT_OFFERS)).not.toContain(`/projects/${slug}/)`);
+  });
+});
+
+describe('MCP Registry domain proof', () => {
+  it('GET /.well-known/mcp-registry-auth serves the exact proof line as text/plain', async () => {
+    const app = Fastify();
+    registerAgentStorefrontRoutes(app, { listOffers: async () => AGENT_OFFERS });
+    const res = await app.inject({ method: 'GET', url: '/.well-known/mcp-registry-auth' });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('text/plain; charset=utf-8');
+    expect(res.body).toBe(`${MCP_REGISTRY_AUTH}\n`);
+  });
+
+  it('proof line is a well-formed Ed25519 public key', () => {
+    expect(MCP_REGISTRY_AUTH).toMatch(/^v=MCPv1; k=ed25519; p=[A-Za-z0-9+/]{43}=$/);
+  });
+
+  it('mcp-registry/server.json points at /mcp with a short description', () => {
+    const json = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'mcp-registry', 'server.json'), 'utf8'));
+    expect(json.remotes[0].url).toBe('https://bilko.run/mcp');
+    expect(json.description.length).toBeLessThanOrEqual(100);
+  });
+
+  it('/llms.txt links the MCP Registry entry', async () => {
+    const app = Fastify();
+    registerAgentStorefrontRoutes(app, { listOffers: async () => AGENT_OFFERS });
+    const body = (await app.inject({ method: 'GET', url: '/llms.txt' })).body;
+    expect(body).toContain('- [MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers?search=run.bilko/bilko): this MCP server is listed in the official MCP Registry as run.bilko/bilko.');
   });
 });

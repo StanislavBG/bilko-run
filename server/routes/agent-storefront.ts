@@ -19,6 +19,9 @@ import { catalogProjects, type ListOffers } from './project-catalog.js';
 const CACHE_CONTROL = 'public, max-age=300';
 const SITE = 'https://bilko.run';
 
+/** Public half of the MCP Registry HTTP domain proof; the registry fetches it from its cloud, so plain text, no redirect, under 4096 bytes. */
+export const MCP_REGISTRY_AUTH = 'v=MCPv1; k=ed25519; p=kdti01mxi/Pt/Ls3HLi1ou3VPNSMLy8n7O+2UzeKEqI=';
+
 const SLUG_RE = /^[a-z0-9-]+$/;
 
 const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim();
@@ -69,6 +72,7 @@ export function buildLlmsTxt(
     '## For agents',
     '',
     `- [MCP endpoint](${SITE}/mcp): POST ${SITE}/mcp, a streamable HTTP MCP server with tools ${MCP_TOOLS.join(', ')}. list_projects, get_project, list_offers, list_menu, list_free_hour_times and book_free_hour need no key; wallet_balance, order_menu_item and roast_page need a bkk_ key sent as "Authorization: Bearer bkk_...".`,
+    '- [MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers?search=run.bilko/bilko): this MCP server is listed in the official MCP Registry as run.bilko/bilko.',
     `- [Menu](${SITE}/api/menu): GET ${SITE}/api/menu returns the Bilko Agent Factory Kit priced in credits (the only item credits buy there). Credits also pay for bilko.run tools such as roast_page. Top up at ${SITE}/buy/credits-3, /buy/credits-5 or /buy/credits-10 (the success page shows a bkk_ key), then spend credits on the kit with POST ${SITE}/api/menu/<itemId>/order or the order_menu_item tool. Check the balance with GET ${SITE}/api/wallet.`,
     `- [Free hour](${SITE}/book): an agent can book a free one-hour conversation with Bilko for a person via the MCP tools list_free_hour_times and book_free_hour (no key needed), or the person can book at ${SITE}/book.`,
     `- [Project catalog](${SITE}/api/projects): GET ${SITE}/api/projects returns every public project as JSON.`,
@@ -90,5 +94,11 @@ export function registerAgentStorefrontRoutes(
       .header('Content-Type', 'text/plain; charset=utf-8')
       .header('Cache-Control', CACHE_CONTROL);
     return buildLlmsTxt(await listOffers(), hasProjectLlmsTxt);
+  });
+  app.get('/.well-known/mcp-registry-auth', async (_req, reply) => {
+    reply
+      .header('Content-Type', 'text/plain; charset=utf-8')
+      .header('Cache-Control', CACHE_CONTROL);
+    return MCP_REGISTRY_AUTH + '\n';
   });
 }

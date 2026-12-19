@@ -2,6 +2,10 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } 
 import Fastify from 'fastify';
 import { initDb, dbAll } from '../server/db.js';
 import { registerTelemetryRoutes } from '../server/routes/telemetry.js';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
+
+const PKG_VERSION = (JSON.parse(readFileSync(resolve(__dirname, '../package.json'), 'utf8')) as { version: string }).version;
 
 const sent: { url: string; body: string }[] = [];
 
@@ -44,6 +48,20 @@ describe('host trackFlow', () => {
     expect(typeof e.session_id).toBe('string');
     expect(typeof e.ts).toBe('number');
     expect(e.props).toEqual({ plan: 'x', flow: 'download', step: 'click', path: '/pricing' });
+  });
+
+  it.each([
+    { hostname: 'localhost', webdriver: undefined, env: 'dev' },
+    { hostname: 'localhost', webdriver: true, env: 'test' },
+    { hostname: 'bilko.run', webdriver: true, env: 'prod' },
+    { hostname: 'www.bilko.run', webdriver: undefined, env: 'prod' },
+  ])('stamps env $env on $hostname (webdriver $webdriver) and the build version', async ({ hostname, webdriver, env }) => {
+    vi.stubGlobal('location', { hostname, pathname: '/pricing', protocol: 'https:' });
+    if (webdriver) (navigator as unknown as { webdriver: boolean }).webdriver = true;
+    const { trackFlow } = await load();
+    trackFlow('download', 'click');
+    expect(evt().env).toBe(env);
+    expect(evt().version).toBe(PKG_VERSION);
   });
 
   it('drops invalid flow or step names', async () => {

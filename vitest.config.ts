@@ -13,6 +13,7 @@ const ASSET_VERSIONS = buildAssetVersions(
 
 export default defineConfig({
   define: {
+    '__APP_VERSION__': JSON.stringify((JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf8')) as { version: string }).version),
     '__ASSET_VERSIONS__': JSON.stringify(ASSET_VERSIONS),
   },
   test: {

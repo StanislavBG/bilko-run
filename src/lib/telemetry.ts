@@ -99,6 +99,16 @@ function stripPII(obj: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
+/** Same rule as host-kit's resolveEnv(): hostname wins, then navigator.webdriver. */
+function resolveEnv(): 'prod' | 'dev' | 'test' {
+  const h = typeof location !== 'undefined' ? location.hostname : '';
+  if (h === 'bilko.run' || h === 'www.bilko.run') return 'prod';
+  if (typeof navigator !== 'undefined' && navigator.webdriver === true) return 'test';
+  return 'dev';
+}
+
+const APP_VERSION: string = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'unknown';
+
 /** Send one host-kit-shaped telemetry event. Never throws. */
 function sendTelemetry(name: string, props: Record<string, unknown>): void {
   try {
@@ -106,6 +116,8 @@ function sendTelemetry(name: string, props: Record<string, unknown>): void {
       batch: [{
         app: 'bilko',
         name,
+        env: resolveEnv(),
+        version: APP_VERSION,
         visitor_id: getOrCreateVisitorId(),
         session_id: getOrCreateSessionId(),
         ts: Date.now(),

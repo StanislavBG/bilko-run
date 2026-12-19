@@ -39,6 +39,7 @@ function slimStandaloneRegistry(): Plugin {
 
 export default defineConfig({
   define: {
+    '__APP_VERSION__': JSON.stringify((JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf8')) as { version: string }).version),
     '__TEST_SEAMS__': JSON.stringify(process.env.NODE_ENV !== 'production'),
     '__ASSET_VERSIONS__': JSON.stringify(ASSET_VERSIONS),
   },

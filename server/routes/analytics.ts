@@ -107,14 +107,13 @@ export function registerAnalyticsRoutes(app: FastifyInstance): void {
         try { raw = JSON.parse(raw); } catch { raw = null; }
       }
       const body = (raw && typeof raw === 'object' ? raw : null) as {
-        path?: string; referrer?: string; screen?: string; email?: string;
+        path?: string; referrer?: string; screen?: string;
         utm_source?: string; utm_medium?: string; utm_campaign?: string; utm_term?: string; utm_content?: string;
         visitor_id?: string; session_id?: string; webdriver?: unknown;
       } | null;
       const path = (body?.path ?? '/').slice(0, 200);
       const referrer = (body?.referrer ?? '').slice(0, 500) || null;
       const screen = (body?.screen ?? '').slice(0, 20) || null;
-      let email = (typeof body?.email === 'string' ? body.email : '').slice(0, 200).toLowerCase() || null;
       const ua = ((req.headers['user-agent'] ?? '') as string).slice(0, 300) || '';
       const date = new Date().toISOString().slice(0, 10);
       const nowMs = Date.now();
@@ -149,13 +148,14 @@ export function registerAnalyticsRoutes(app: FastifyInstance): void {
       // Admin flag comes only from a verified Clerk token — never from body.email.
       const verified = await verifyClerkToken(req.headers.authorization);
       let verifiedEmail = verified;
-      if (!email && !uaBot && !verifiedEmail) {
+      if (!uaBot && !verifiedEmail) {
         const token = sessionCookie(req.headers.cookie);
         try {
           if (token) verifiedEmail = (await verifyClerkToken('Bearer ' + token)) ?? null;
         } catch { /* anonymous */ }
       }
-      if (!email && verifiedEmail) email = verifiedEmail.slice(0, 200).toLowerCase();
+      // Email comes only from the verified Clerk identity — never from the request body.
+      const email = verifiedEmail ? verifiedEmail.slice(0, 200).toLowerCase() : null;
       const isAdmin = verifiedEmail && ADMIN_EMAILS.includes(verifiedEmail.toLowerCase()) ? 1 : 0;
 
       // One round-trip: page view (is_new_visitor computed in-statement) + session upsert.

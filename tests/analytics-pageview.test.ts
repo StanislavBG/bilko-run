@@ -113,6 +113,23 @@ describe('POST /api/analytics/pageview session identity', () => {
     expect(row?.email).toBe('user@example.com');
     expect(row?.is_admin).toBe(0);
   });
+
+  it('stores NULL email in page_views and sessions when body.email is sent without a Clerk token', async () => {
+    await post({ path: '/spoof', email: 'victim@example.com', visitor_id: BV, session_id: BS });
+    const row = await dbGet<{ email: string | null }>('SELECT email FROM page_views');
+    expect(row?.email).toBeNull();
+    const sess = await dbGet<{ email: string | null }>('SELECT email FROM sessions WHERE session_id = ?', BS);
+    expect(sess?.email).toBeNull();
+  });
+
+  it('stores the verified email, not body.email, when a Clerk token is present', async () => {
+    mockVerify.mockResolvedValue('Real@Example.com');
+    await post({ path: '/v', email: 'victim@example.com', visitor_id: BV, session_id: BS });
+    const row = await dbGet<{ email: string | null }>('SELECT email FROM page_views');
+    expect(row?.email).toBe('real@example.com');
+    const sess = await dbGet<{ email: string | null }>('SELECT email FROM sessions WHERE session_id = ?', BS);
+    expect(sess?.email).toBe('real@example.com');
+  });
 });
 
 describe('GET /api/analytics/stats', () => {

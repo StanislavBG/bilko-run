@@ -35,7 +35,7 @@ function submit(body: Record<string, unknown>) {
   return app.inject({
     method: 'POST',
     url: URL,
-    headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.0.0.${ipSeq}` },
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': `10.0.0.${ipSeq}` },
     body: JSON.stringify({
       target: { kind: 'component', id: 'equity-curve' },
       type: 'feedback',
@@ -58,7 +58,7 @@ function moderate(id: string, body: unknown, token: string | null = TOKEN, slug 
   ipSeq += 1;
   const headers: Record<string, string> = {
     'content-type': 'application/json',
-    'x-forwarded-for': `10.1.0.${ipSeq}`,
+    'cf-connecting-ip': `10.1.0.${ipSeq}`,
   };
   if (token) headers['authorization'] = `Bearer ${token}`;
   return app.inject({
@@ -151,7 +151,7 @@ describe('moderation route', () => {
     const res = await app.inject({
       method: 'POST',
       url: `/api/projects/other-project/feedback/${id}/moderate`,
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}`, 'x-forwarded-for': '10.2.0.1' },
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}`, 'cf-connecting-ip': '10.2.0.1' },
       body: JSON.stringify({ action: 'archive' }),
     });
     expect(res.statusCode).toBe(404);
@@ -190,7 +190,7 @@ function setStatus(id: string, body: unknown, token: string | null = TOKEN, slug
   ipSeq += 1;
   const headers: Record<string, string> = {
     'content-type': 'application/json',
-    'x-forwarded-for': `10.3.0.${ipSeq}`,
+    'cf-connecting-ip': `10.3.0.${ipSeq}`,
   };
   if (token) headers['authorization'] = `Bearer ${token}`;
   return app.inject({
@@ -206,7 +206,7 @@ function lookup(body: unknown, slug = SLUG) {
   return app.inject({
     method: 'POST',
     url: `/api/projects/${slug}/feedback/status-lookup`,
-    headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.4.0.${ipSeq}` },
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': `10.4.0.${ipSeq}` },
     body: JSON.stringify(body),
   });
 }

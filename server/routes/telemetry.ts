@@ -1,3 +1,4 @@
+import { clientIp } from '../client-ip.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { dbRun, dbGet, dbAll } from '../db.js';
 import { readSessionIds, isValidId } from '../session-identity.js';
@@ -37,14 +38,7 @@ function bumpAndCheck(key: string, limit: number): boolean {
 // client-written; the headers are what actually made the request.
 
 function ipKey(req: { ip?: string; headers: Record<string, string | string[] | undefined> }): string {
-  // The leftmost X-Forwarded-For entry is caller-controlled, so it is never read.
-  // Render's Cloudflare edge overwrites cf-connecting-ip; use it only when it is
-  // one non-empty value (not 'unknown'), else fall back to req.ip.
-  const cf = req.headers['cf-connecting-ip'];
-  const cfIp = typeof cf === 'string' ? cf.trim() : '';
-  // Node joins a repeated header with ', ', so a comma means more than one value.
-  const single = cfIp !== '' && !cfIp.includes(',') && cfIp.toLowerCase() !== 'unknown';
-  const raw = single ? cfIp : (req.ip ?? '');
+  const raw = clientIp(req);
   const tag = beaconTag(req.headers);
   return `tel:${tag}:${raw}`;
 }

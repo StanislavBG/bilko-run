@@ -25,6 +25,7 @@ import { WALLET_TOPUP_CENTS } from '../../shared/bilko-menu.js';
 import { creditPlay } from '../services/play-currency.js';
 import { refundPlayPurchase } from './play-currency.js';
 import { findPack } from '../../shared/play-currency-catalog.js';
+import { readSessionIds, isValidId } from '../session-identity.js';
 
 /**
  * Same-origin guard for caller-supplied redirect URLs (checkout success/cancel,
@@ -45,6 +46,60 @@ async function recordCheckoutOutcome(event: 'checkout_expired' | 'checkout_recov
   }
 }
 
+/** Product label for a flow-step row: web-product slug, else an offer id from metadata. */
+function checkoutProduct(session: any): string {
+  const m = session?.metadata ?? {};
+  for (const v of [m.web_product, m.offer, m.agent_buy, m.play_pack]) {
+    if (typeof v === 'string' && v) return v;
+  }
+  if (typeof m.wallet_topup === 'string' && m.wallet_topup) return 'wallet-topup';
+  return 'unknown';
+}
+
+/** True for owner / test sessions, which the funnel never counts. */
+async function skipCheckoutForFunnel(session: any): Promise<boolean> {
+  const m = session?.metadata ?? {};
+  return m.test === 'true' || m.owner_ip === 'true' || await ownerStartedCheckout(String(session.id));
+}
+
+/**
+ * Flow-step row ('checkout.success' / 'checkout.cancel') in the shape the flows report counts.
+ * session_id/visitor_id come from the checkout_start row, else from bilko_sid/bilko_vid metadata.
+ * record_id + ON CONFLICT DO NOTHING makes a duplicate delivery a no-op. Never stores email,
+ * amount or customer id. Returns without writing when requireIds and no session id is known.
+ */
+async function recordCheckoutFlowStep(step: 'success' | 'cancel', app: string, product: string, session: any, requireIds = false): Promise<void> {
+  try {
+    const sid = String(session.id);
+    let sessionId: string | null = null;
+    let visitorId: string | null = null;
+    const start = await dbGet<{ session_id: string | null; visitor_id: string | null }>(
+      `SELECT session_id, visitor_id FROM funnel_events
+        WHERE event = 'checkout_start' AND json_valid(metadata)
+          AND json_extract(metadata, '$.checkout_session_id') = ? LIMIT 1`,
+      sid,
+    );
+    const m = session.metadata ?? {};
+    if (start) {
+      sessionId = start.session_id ?? null;
+      visitorId = start.visitor_id ?? null;
+    } else {
+      sessionId = isValidId(m.bilko_sid) ? m.bilko_sid : null;
+      visitorId = isValidId(m.bilko_vid) ? m.bilko_vid : null;
+    }
+    if (requireIds && !start && !sessionId) return;
+    await dbRun(
+      `INSERT INTO funnel_events (event, tool, metadata, session_id, visitor_id, record_id) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (tool, record_id) WHERE record_id IS NOT NULL DO NOTHING`,
+      `checkout.${step}`, app,
+      JSON.stringify({ flow: 'checkout', step, product }),
+      sessionId, visitorId, `checkout:${sid}:${step}`,
+    );
+  } catch (err: any) {
+    console.error(`[stripe_webhook] checkout.${step} insert failed:`, err?.message);
+  }
+}
+
 /**
  * True when this session's checkout_start row is flagged as the owner's (is_admin = 1). Covers
  * sessions flagged after they were created, which carry no owner_ip metadata in Stripe.
@@ -61,6 +116,15 @@ async function ownerStartedCheckout(sessionId: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** bilko_vid/bilko_sid Checkout Session metadata from the request's validated session cookies. */
+export function checkoutIdMetadata(req: { headers: { cookie?: string }; bilkoIds?: { visitorId: string | null; sessionId: string | null } }): Record<string, string> {
+  const ids = req.bilkoIds ?? readSessionIds(req.headers.cookie);
+  const out: Record<string, string> = {};
+  if (isValidId(ids.visitorId)) out.bilko_vid = ids.visitorId;
+  if (isValidId(ids.sessionId)) out.bilko_sid = ids.sessionId;
+  return out;
 }
 
 export function safeUrl(raw: string | undefined, fallback: string): string {
@@ -170,6 +234,7 @@ export function registerStripeRoutes(app: FastifyInstance): void {
         // skips payment collection entirely for a zero-amount line item, so the
         // paid path never actually executes.
         allow_promotion_codes: true,
+        metadata: checkoutIdMetadata(req),
         success_url: safeUrl(body?.successUrl, defaultSuccessUrl),
         cancel_url: safeUrl(body?.cancelUrl, `${publicUrl}?checkout=cancel`),
       });
@@ -402,14 +467,17 @@ export function registerStripeRoutes(app: FastifyInstance): void {
             );
           } catch { /* analytics best-effort */ }
         }
+        if (!(await skipCheckoutForFunnel(data))) {
+          await recordCheckoutFlowStep('success', webProduct ? webProduct.slug : 'bilko', checkoutProduct(data), data);
+        }
       } else if (event.type === 'checkout.session.expired') {
         // Abandoned web-product checkouts feed the admin funnel. Owner/test
         // sessions are skipped so the funnel only counts real visitors.
         const wpSlug = typeof data.metadata?.web_product === 'string' ? data.metadata.web_product : '';
-        const meta = data.metadata ?? {};
-        if (wpSlug && webProductBySlug(wpSlug, WEB_PRODUCTS) && meta.test !== 'true' && meta.owner_ip !== 'true'
-          && !(await ownerStartedCheckout(String(data.id)))) {
-          await recordCheckoutOutcome('checkout_expired', wpSlug, data);
+        const expiredProduct = wpSlug ? webProductBySlug(wpSlug, WEB_PRODUCTS) : undefined;
+        if (!(await skipCheckoutForFunnel(data))) {
+          if (expiredProduct) await recordCheckoutOutcome('checkout_expired', wpSlug, data);
+          await recordCheckoutFlowStep('cancel', expiredProduct ? expiredProduct.slug : 'bilko', checkoutProduct(data), data, true);
         }
       } else if (event.type === 'charge.refunded' || event.type === 'charge.dispute.created') {
         // Play packs only: take the taels back once, whichever of refund and dispute arrives first.

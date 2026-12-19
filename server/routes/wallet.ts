@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { requireAuth } from '../clerk.js';
 import { verifyAgentApiKey } from '../services/agent-api-keys.js';
 import { getStripe } from '../services/stripe.js';
+import { checkoutIdMetadata } from './stripe.js';
 import { getWalletCents } from '../services/wallet.js';
 import { WALLET_TOPUP_CENTS, formatCents } from '../../shared/bilko-menu.js';
 
@@ -84,7 +85,7 @@ export function registerWalletRoutes(app: FastifyInstance): void {
         customer_creation: 'always',
         customer_email: email,
         client_reference_id: email,
-        metadata: { wallet_topup: String(cents), wallet_email: email },
+        metadata: { ...checkoutIdMetadata(req), wallet_topup: String(cents), wallet_email: email },
         success_url: `${publicUrl}/pricing?topup=success`,
         cancel_url: `${publicUrl}/pricing?topup=cancel`,
       } as any);

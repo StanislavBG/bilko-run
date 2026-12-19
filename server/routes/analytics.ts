@@ -234,7 +234,9 @@ export function registerAnalyticsRoutes(app: FastifyInstance): void {
       }
 
       // Same rule as every other ingest path: the request's own headers decide is_bot.
-      const isBotUa = isBotRequest(req.headers) ? 1 : 0;
+      // A known automation visitor (own bilko_vid cookie) is a bot too.
+      const isBotUa = isBotRequest(req.headers)
+        || await isAutomationVisitor(readSessionIds(req.headers.cookie).visitorId) ? 1 : 0;
       await dbRun(
         'INSERT INTO funnel_events (event, ip_hash, tool, email, metadata, session_id, visitor_id, path, is_bot, is_internal) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         event, null, tool, null, metadata, sessionId, visitorId, path, isBotUa, internalFlag(req),

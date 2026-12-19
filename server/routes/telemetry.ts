@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { dbRun, dbGet, dbAll } from '../db.js';
 import { readSessionIds, isValidId } from '../session-identity.js';
+import { isAutomationVisitor } from '../page-hits.js';
 import { internalFlag } from '../internal-traffic.js';
 import { beaconTag, isBotRequest } from '../services/analytics.js';
 
@@ -490,7 +491,9 @@ function registerTelemetryScope(app: FastifyInstance): void {
     // Records with an empty name (after trimming) are dropped before any quota charge.
     const admitted = admit(batchOf(req), (e) => typeof e.name === 'string' && e.name.trim() !== '');
     if (!admitted.ok) return sendThrottled(reply, admitted.retryAfterSec);
-    const isBotUa = isBotRequest(req.headers) ? 1 : 0;
+    // A known automation visitor (own bilko_vid cookie) is a bot too.
+    const isBotUa = isBotRequest(req.headers)
+      || await isAutomationVisitor(readSessionIds(req.headers.cookie).visitorId) ? 1 : 0;
     for (const raw of admitted.records) {
       const e = scrubPII(raw) as Record<string, unknown>;
       await dbRun(

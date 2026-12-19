@@ -8,7 +8,9 @@ vi.mock('../server/clerk.js', async (importOriginal) => {
 });
 
 import { registerAnalyticsRoutes } from '../server/routes/analytics.js';
-import { recordPageHit, flushPageHits, resetAutomationVisitorCache } from '../server/page-hits.js';
+import { recordPageHit, flushPageHits, resetAutomationVisitorCache, markAutomationVisitor, automationBackfillStmts, AUTOMATION_LOOKBACK_MS } from '../server/page-hits.js';
+import { registerTelemetryRoutes } from '../server/routes/telemetry.js';
+import { getClient } from '../server/db.js';
 
 // Headed Playwright keeps the stock desktop Chrome UA; only navigator.webdriver
 // (sent by the beacon as body.webdriver) gives it away. Headless announces itself.
@@ -229,5 +231,47 @@ describe('POST /api/analytics/event — is_bot from the request UA', () => {
     const rows = await dbAll<{ visitor_id: string; is_bot: number }>(
       'SELECT visitor_id, is_bot FROM funnel_events ORDER BY visitor_id');
     expect(rows.map((r) => [r.visitor_id, r.is_bot])).toEqual([['ev-chrome', 0], ['ev-headless', 1]]);
+  });
+});
+
+describe('automation backfill — funnel_events and app_errors', () => {
+  it('flips the visitor’s recent funnel and app_errors rows and leaves other visitors alone', async () => {
+    await dbRun('DELETE FROM app_errors');
+    const nowMs = Date.now();
+    const sqlTs = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+    for (const vid of [VID, OTHER]) {
+      await dbRun("INSERT INTO funnel_events (event, visitor_id, created_at, is_bot) VALUES ('view_tool', ?, ?, 0)", vid, sqlTs(nowMs - HOUR_MS));
+      await dbRun("INSERT INTO app_errors (app, msg, visitor_id, created_at, is_bot) VALUES ('x', 'boom', ?, ?, 0)", vid, Math.floor((nowMs - HOUR_MS) / 1000));
+    }
+    // Older than the lookback window: untouched.
+    await dbRun("INSERT INTO funnel_events (event, visitor_id, created_at, is_bot) VALUES ('old', ?, ?, 0)", VID, sqlTs(nowMs - AUTOMATION_LOOKBACK_MS - HOUR_MS));
+    await getClient().batch(automationBackfillStmts(VID, nowMs), 'write');
+    const funnel = await dbAll<{ visitor_id: string; event: string; is_bot: number }>(
+      'SELECT visitor_id, event, is_bot FROM funnel_events ORDER BY visitor_id, event');
+    expect(funnel.map((r) => [r.visitor_id, r.event, r.is_bot])).toEqual([
+      [VID, 'old', 0], [VID, 'view_tool', 1], [OTHER, 'view_tool', 0],
+    ]);
+    const errs = await dbAll<{ visitor_id: string; is_bot: number }>(
+      'SELECT visitor_id, is_bot FROM app_errors ORDER BY visitor_id');
+    expect(errs.map((r) => [r.visitor_id, r.is_bot])).toEqual([[VID, 1], [OTHER, 0]]);
+  });
+
+  it('a /api/telemetry/event after markAutomationVisitor is stored with is_bot = 1', async () => {
+    await markAutomationVisitor(VID, Date.now());
+    const t = Fastify({ logger: false });
+    registerTelemetryRoutes(t);
+    await t.ready();
+    for (const vid of [VID, OTHER]) {
+      const res = await t.inject({
+        method: 'POST', url: '/api/telemetry/event',
+        headers: { 'user-agent': CHROME_UA, cookie: `bilko_vid=${vid}; bilko_sid=${SID}` },
+        payload: { batch: [{ app: 'auto-app', name: 'page.view' }] },
+      });
+      expect(res.statusCode).toBe(200);
+    }
+    const rows = await dbAll<{ visitor_id: string; is_bot: number }>(
+      "SELECT visitor_id, is_bot FROM funnel_events WHERE tool = 'auto-app' ORDER BY visitor_id");
+    expect(rows.map((r) => [r.visitor_id, r.is_bot])).toEqual([[VID, 1], [OTHER, 0]]);
+    await t.close();
   });
 });

@@ -350,7 +350,7 @@ export const AUTOMATION_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 /**
  * The backfill run once, on first detection of automation visitor `vid` (the
  * request's own bilko_vid cookie): its last AUTOMATION_LOOKBACK_MS of page_hits,
- * click_events and page_views become bots. Rows already marked as bots keep their
+ * click_events, page_views, funnel_events and app_errors become bots. Rows already marked as bots keep their
  * more specific class.
  */
 export function automationBackfillStmts(vid: string, nowMs: number): { sql: string; args: (string | number)[] }[] {
@@ -358,6 +358,9 @@ export function automationBackfillStmts(vid: string, nowMs: number): { sql: stri
   // click_events has no ts_ms index; the UTC day bound lets idx_click_events_date
   // narrow the scan. date is the UTC day of ts_ms, so it drops no row ts_ms keeps.
   const sinceDate = new Date(sinceMs).toISOString().slice(0, 10);
+  // funnel_events.created_at is SQLite CURRENT_TIMESTAMP text ('YYYY-MM-DD HH:MM:SS', UTC);
+  // app_errors.created_at is integer epoch seconds.
+  const sinceUtc = new Date(sinceMs).toISOString().slice(0, 19).replace('T', ' ');
   return [
     {
       sql: 'UPDATE page_hits SET is_bot = ?, visitor_class = ? WHERE ts_ms >= ? AND client_vid = ? AND is_bot IS NOT ?',
@@ -370,6 +373,14 @@ export function automationBackfillStmts(vid: string, nowMs: number): { sql: stri
     {
       sql: 'UPDATE page_views SET is_bot = ? WHERE visitor_id = ? AND created_at_ms >= ? AND is_bot IS NOT ?',
       args: [1, vid, sinceMs, 1],
+    },
+    {
+      sql: 'UPDATE funnel_events SET is_bot = 1 WHERE visitor_id = ? AND created_at >= ? AND is_bot IS NOT 1',
+      args: [vid, sinceUtc],
+    },
+    {
+      sql: 'UPDATE app_errors SET is_bot = 1 WHERE visitor_id = ? AND created_at >= ? AND is_bot IS NOT 1',
+      args: [vid, Math.floor(sinceMs / 1000)],
     },
   ];
 }

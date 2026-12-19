@@ -127,7 +127,7 @@ export function registerAnalyticsRoutes(app: FastifyInstance): void {
       const { visitorId, sessionId } = resolveIds(req, body, false);
 
       // Same dual-key limiter as /event, with a more generous per-visitor cap.
-      if (!checkEventRate(visitorId, clientIp(req as any) || null, EVENT_RATE_LIMIT_VISITOR * 2, EVENT_RATE_LIMIT_IP * 2, 'pv')) {
+      if (!checkEventRate(visitorId, clientIp(req) || null, EVENT_RATE_LIMIT_VISITOR * 2, EVENT_RATE_LIMIT_IP * 2, 'pv')) {
         reply.status(429);
         return { ok: false, error: 'Too many requests' };
       }
@@ -224,7 +224,7 @@ export function registerAnalyticsRoutes(app: FastifyInstance): void {
       const tool = (body?.tool ?? '').slice(0, 80) || null;
       const path = (body?.path ?? '').slice(0, 200) || null;
 
-      if (!checkEventRate(visitorId, clientIp(req as any) || null)) {
+      if (!checkEventRate(visitorId, clientIp(req) || null)) {
         return { ok: true, throttled: true };
       }
 
@@ -270,7 +270,7 @@ export function registerAnalyticsRoutes(app: FastifyInstance): void {
       }
 
       const ip = (req.ip as string | undefined) ?? null;
-      if (!checkEventRate(null, clientIp(req as any) || null, EVENT_RATE_LIMIT_VISITOR, EVENT_RATE_LIMIT_IP, 'click')) {
+      if (!checkEventRate(null, clientIp(req) || null, EVENT_RATE_LIMIT_VISITOR, EVENT_RATE_LIMIT_IP, 'click')) {
         reply.status(204);
         return reply.send();
       }

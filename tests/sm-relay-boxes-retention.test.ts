@@ -76,7 +76,7 @@ async function pair(userId: string, deviceId: string) {
   if (!('code' in otp)) throw new Error('otp issue failed');
   return app.inject({
     method: 'POST', url: '/api/sm-relay/pair',
-    headers: { 'x-forwarded-for': `10.1.0.${Math.floor(Math.random() * 250)}` },
+    headers: { 'cf-connecting-ip': `10.1.0.${Math.floor(Math.random() * 250)}` },
     payload: { code: otp.code, deviceId, devicePubKey: PUB },
   });
 }
@@ -173,7 +173,7 @@ describe('re-pairing a device id', () => {
     const box = await boxWithEnvelope(USER_A, DEV_A1);
     const res = await app.inject({
       method: 'POST', url: '/api/sm-relay/pair',
-      headers: { 'x-forwarded-for': '10.2.0.1' },
+      headers: { 'cf-connecting-ip': '10.2.0.1' },
       payload: { code: 'ZZZZZZZZ', deviceId: DEV_A1, devicePubKey: PUB },
     });
     expect(res.statusCode).not.toBe(200);

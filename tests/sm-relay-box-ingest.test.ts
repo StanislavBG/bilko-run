@@ -46,7 +46,7 @@ function postEnv(opts: {
     'content-type': 'application/octet-stream',
     'x-sm-envelope': '1',
     'x-sm-report-id': opts.reportId ?? crypto.randomUUID(),
-    'x-forwarded-for': `203.0.113.9, ${opts.ip ?? freshIp()}`,
+    'cf-connecting-ip': opts.ip ?? freshIp(),
     ...opts.headers,
   };
   const origin = opts.origin === undefined ? ORIGIN : opts.origin;
@@ -255,7 +255,7 @@ describe('POST envelopes', () => {
     expect(res.statusCode).toBe(201);
   });
 
-  it('429s past 10 requests a minute from one client IP (rightmost X-Forwarded-For)', async () => {
+  it('429s past 10 requests a minute from one client IP (cf-connecting-ip)', async () => {
     const ip = '198.51.100.7';
     for (let i = 0; i < 10; i++) expect((await postEnv({ ip })).statusCode).toBe(201);
     const res = await postEnv({ ip });
@@ -312,7 +312,7 @@ describe('early rejections with a slow global onSend hook', () => {
       headers: {
         'content-type': 'application/octet-stream',
         'x-sm-report-id': crypto.randomUUID(),
-        'x-forwarded-for': `203.0.113.9, ${ip}`,
+        'cf-connecting-ip': ip,
         origin: ORIGIN,
         ...headers,
       },

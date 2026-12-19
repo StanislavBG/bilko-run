@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import type { FastifyRequest } from 'fastify';
 import { clientIp } from '../server/client-ip.js';
 
 describe('clientIp', () => {
@@ -15,5 +16,9 @@ describe('clientIp', () => {
   });
   it('returns empty string with no source', () => {
     expect(clientIp({ headers: {} })).toBe('');
+  });
+  it('accepts a FastifyRequest without a cast', () => {
+    const req = { ip: '9.9.9.9', headers: { 'cf-connecting-ip': '1.2.3.4' } } as unknown as FastifyRequest;
+    expect(clientIp(req)).toBe('1.2.3.4');
   });
 });

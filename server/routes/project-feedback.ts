@@ -251,7 +251,7 @@ export function registerProjectFeedbackRoutes(app: FastifyInstance): void {
     const slug = (req.params as { slug: string }).slug;
     if (!SLUG_RE.test(slug)) return reply.code(400).send({ error: 'bad slug' });
 
-    const ip = clientIp(req as any);
+    const ip = clientIp(req);
     if (rateLimited(ip)) return reply.code(429).send({ error: 'too many submissions, try again shortly' });
 
     const body = req.body as Record<string, unknown> | undefined;
@@ -478,7 +478,7 @@ export function registerProjectFeedbackRoutes(app: FastifyInstance): void {
     const bad = checkBearer(req as never, slug);
     if (bad) return reply.code(bad.code).send({ error: bad.error });
 
-    const ip = clientIp(req as any);
+    const ip = clientIp(req);
     if (rateLimited(ip)) return reply.code(429).send({ error: 'too many moderation calls, try again shortly' });
 
     if (!SLUG_RE.test(slug)) return reply.code(400).send({ error: 'bad slug' });
@@ -517,7 +517,7 @@ export function registerProjectFeedbackRoutes(app: FastifyInstance): void {
     const bad = checkBearer(req as never, slug);
     if (bad) return reply.code(bad.code).send({ error: bad.error });
 
-    const ip = clientIp(req as any);
+    const ip = clientIp(req);
     if (rateLimited(ip)) return reply.code(429).send({ error: 'too many status calls, try again shortly' });
 
     if (!SLUG_RE.test(slug)) return reply.code(400).send({ error: 'bad slug' });
@@ -552,7 +552,7 @@ export function registerProjectFeedbackRoutes(app: FastifyInstance): void {
     const slug = (req.params as { slug: string }).slug;
     if (!SLUG_RE.test(slug)) return reply.code(400).send({ error: 'bad slug' });
 
-    const ip = clientIp(req as any);
+    const ip = clientIp(req);
     if (rateLimited(ip, lookupHits)) return reply.code(429).send({ error: 'too many lookups, try again shortly' });
 
     const body = req.body as Record<string, unknown> | undefined;

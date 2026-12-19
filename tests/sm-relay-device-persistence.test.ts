@@ -26,7 +26,7 @@ async function pair(app: FastifyInstance, tokens: Tokens, deviceId = DEVICE_ID):
   if (!('code' in otp)) throw new Error('otp issue failed');
   const res = await app.inject({
     method: 'POST', url: '/api/sm-relay/pair',
-    headers: { 'x-forwarded-for': `10.0.0.${Math.floor(Math.random() * 250)}` },
+    headers: { 'cf-connecting-ip': `10.0.0.${Math.floor(Math.random() * 250)}` },
     payload: { code: otp.code, deviceId, devicePubKey: PUB_KEY },
   });
   expect(res.statusCode).toBe(200);

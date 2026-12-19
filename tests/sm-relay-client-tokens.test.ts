@@ -40,7 +40,7 @@ type Msg = Record<string, any>;
 const clerk = (email: string) => ({ authorization: `Bearer a.${Buffer.from(email).toString('base64url')}.sig` });
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 let ipSeq = 0;
-const freshIp = () => ({ 'x-forwarded-for': `10.1.${Math.floor(ipSeq / 250)}.${ipSeq++ % 250}` });
+const freshIp = () => ({ 'cf-connecting-ip': `10.1.${Math.floor(ipSeq / 250)}.${ipSeq++ % 250}` });
 
 /** Simulates a fresh deploy: new module instances (empty in-process maps), same DB. */
 async function boot(): Promise<{ app: FastifyInstance; tokens: Tokens; router: Router }> {

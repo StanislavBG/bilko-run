@@ -10,6 +10,7 @@
 // WS upgrade is wired in server/index.ts via router.handleUpgrade.
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { requireAuth } from '../clerk.js';
+import { clientIp } from '../client-ip.js';
 import {
   issueOtp,
   verifyOtp,
@@ -84,10 +85,7 @@ function sweepRateStores(now = Date.now()): void {
 }
 
 export function getClientIp(req: FastifyRequest): string {
-  // Render appends the real client IP, so the rightmost X-Forwarded-For value is trusted.
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string') return forwarded.split(',').at(-1)!.trim();
-  return req.socket?.remoteAddress ?? 'unknown';
+  return clientIp(req) || req.socket?.remoteAddress || 'unknown';
 }
 
 function checkRate(store: Map<string, { count: number; resetAt: number }>, key: string, max: number, windowMs: number, now = Date.now()): boolean {

@@ -146,3 +146,25 @@ describe('readSessionIds', () => {
     expect(isValidId(V)).toBe(true);
   });
 });
+
+describe('host-kit identity constants mirror shared/session-identity.ts', () => {
+  it('host-kit telemetry.ts literals match the shared values', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const shared = await import('../shared/session-identity.js');
+    const src = fs.readFileSync(path.resolve(__dirname, '../packages/host-kit/src/telemetry.ts'), 'utf8');
+    const str = (name: string) => src.match(new RegExp(`const ${name} = '([^']*)'`))?.[1];
+    const num = (name: string) => {
+      const m = src.match(new RegExp(`const ${name} = ([0-9_]+);`))?.[1];
+      return m === undefined ? undefined : Number(m.replace(/_/g, ''));
+    };
+    expect(str('VID_COOKIE')).toBe(shared.VID_COOKIE);
+    expect(str('SID_COOKIE')).toBe(shared.SID_COOKIE);
+    expect(num('VID_MAX_AGE')).toBe(shared.VID_MAX_AGE_S);
+    expect(num('SID_MAX_AGE')).toBe(shared.SID_IDLE_S);
+    const re = src.match(/const ID_RE = \/(.+)\/([a-z]*);/);
+    expect(re?.[1]).toBe(shared.UUID_RE.source);
+    expect(re?.[2]).toBe(shared.UUID_RE.flags);
+    expect(shared.UUID_RE.flags).toBe('i');
+  });
+});

@@ -1,10 +1,6 @@
-const API = import.meta.env.VITE_API_URL || '/api';
+import { VID_COOKIE, SID_COOKIE, VID_MAX_AGE_S, SID_IDLE_S, UUID_RE } from '../../shared/session-identity.js';
 
-const VID_COOKIE = 'bilko_vid';
-const SID_COOKIE = 'bilko_sid';
-const VID_MAX_AGE_S = 31536000;
-const SID_IDLE_S = 1800;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const API = import.meta.env.VITE_API_URL || '/api';
 
 function uuid(): string {
   try {

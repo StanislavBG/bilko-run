@@ -35,10 +35,16 @@ function bumpAndCheck(key: string, limit: number): boolean {
 // client-written; the headers are what actually made the request.
 
 function ipKey(req: { ip?: string; headers: Record<string, string | string[] | undefined> }): string {
-  const fwd = req.headers['x-forwarded-for'];
-  const raw = Array.isArray(fwd) ? fwd[0] : (fwd ?? req.ip ?? '');
+  // The leftmost X-Forwarded-For entry is caller-controlled, so it is never read.
+  // Render's Cloudflare edge overwrites cf-connecting-ip; use it only when it is
+  // one non-empty value (not 'unknown'), else fall back to req.ip.
+  const cf = req.headers['cf-connecting-ip'];
+  const cfIp = typeof cf === 'string' ? cf.trim() : '';
+  // Node joins a repeated header with ', ', so a comma means more than one value.
+  const single = cfIp !== '' && !cfIp.includes(',') && cfIp.toLowerCase() !== 'unknown';
+  const raw = single ? cfIp : (req.ip ?? '');
   const tag = beaconTag(req.headers);
-  return `tel:${tag}:${raw.split(',')[0].trim()}`;
+  return `tel:${tag}:${raw}`;
 }
 
 // --- Abuse controls that do not know who the caller is ---------------------

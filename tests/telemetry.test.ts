@@ -818,3 +818,44 @@ describe('Telemetry ingest — server-side PII scrub', () => {
     expect(log.fields_json).not.toContain('s@t.com');
   });
 });
+
+describe('Telemetry rate-limit key — cf-connecting-ip over spoofable X-Forwarded-For', () => {
+  function post(headers: Record<string, string | string[]>) {
+    return app.inject({
+      method: 'POST',
+      url: '/api/telemetry/install',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify({}),
+    });
+  }
+
+  it('rotating X-Forwarded-For with one cf-connecting-ip shares one bucket', async () => {
+    let saw429 = false;
+    for (let i = 0; i < 70; i++) {
+      const res = await post({ 'x-forwarded-for': `198.51.${i}.1, 10.0.0.1`, 'cf-connecting-ip': '203.0.113.7' });
+      if (res.statusCode === 429) { saw429 = true; break; }
+    }
+    expect(saw429).toBe(true);
+  });
+
+  it('empty or array-valued cf-connecting-ip falls back to req.ip', async () => {
+    for (const cf of ['', '  ', 'unknown', ['203.0.113.8', '203.0.113.8']] as Array<string | string[]>) {
+      const statuses = new Set<number>();
+      for (let i = 0; i < 70; i++) {
+        const res = await post({ 'x-forwarded-for': `198.18.${i}.${String(cf).length}`, 'cf-connecting-ip': cf });
+        statuses.add(res.statusCode);
+      }
+      // Distinct req.ip per request => distinct buckets, so no 429 from a shared cf key.
+      expect(statuses.has(429)).toBe(false);
+    }
+  });
+
+  it('without the header, the limit still keys on req.ip', async () => {
+    let saw429 = false;
+    for (let i = 0; i < 70; i++) {
+      const res = await post({ 'x-forwarded-for': '192.0.2.44' });
+      if (res.statusCode === 429) { saw429 = true; break; }
+    }
+    expect(saw429).toBe(true);
+  });
+});

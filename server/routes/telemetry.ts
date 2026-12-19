@@ -246,6 +246,28 @@ function eventVersion(e: Record<string, unknown>): string | null {
  * JSON for a metadata blob, always valid and at most maxBytes chars. Over the cap it
  * keeps only flow/step (strings, 40 chars each) and marks the blob _truncated.
  */
+const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const PII_KEY_RE = /(^|[^a-z])(email|password|token|apikey|api_key|ssn|cvv)($|[^a-z])/i;
+const SCRUB_MAX_DEPTH = 8;
+
+function isPIIKey(key: string): boolean {
+  return PII_KEY_RE.test(key.replace(/([a-z])([A-Z])/g, '$1_$2'));
+}
+
+/** Server-side PII scrub at ingest: emails in any string become [email], PII-named keys
+ *  become [redacted], anything nested deeper than depth 8 becomes [truncated]. */
+export function scrubPII(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') return value.replace(EMAIL_RE, '[email]');
+  if (value === null || typeof value !== 'object') return value;
+  if (depth >= SCRUB_MAX_DEPTH) return '[truncated]';
+  if (Array.isArray(value)) return value.map((v) => scrubPII(v, depth + 1));
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    out[k] = isPIIKey(k) ? '[redacted]' : scrubPII(v, depth + 1);
+  }
+  return out;
+}
+
 export function safeMeta(val: unknown, maxBytes: number): string {
   let s: string | undefined;
   try { s = JSON.stringify(val ?? {}); } catch { s = undefined; }
@@ -463,7 +485,8 @@ function registerTelemetryScope(app: FastifyInstance): void {
     const admitted = admit(batchOf(req), (e) => typeof e.name === 'string' && e.name.trim() !== '');
     if (!admitted.ok) return sendThrottled(reply, admitted.retryAfterSec);
     const isBotUa = isBotRequest(req.headers) ? 1 : 0;
-    for (const e of admitted.records) {
+    for (const raw of admitted.records) {
+      const e = scrubPII(raw) as Record<string, unknown>;
       await dbRun(
         `INSERT INTO funnel_events (event, tool, metadata, session_id, visitor_id, path, version, env, is_bot, is_internal,
                                     created_at, record_id)
@@ -494,7 +517,8 @@ function registerTelemetryScope(app: FastifyInstance): void {
       (l) => ALLOWED_LEVELS.has(String(l.level)),
     );
     if (!admitted.ok) return sendThrottled(reply, admitted.retryAfterSec);
-    for (const l of admitted.records) {
+    for (const raw of admitted.records) {
+      const l = scrubPII(raw) as Record<string, unknown>;
       await dbRun(
         `INSERT INTO app_logs (app, version, level, msg, visitor_id, session_id, fields_json, created_at, env, record_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -520,7 +544,8 @@ function registerTelemetryScope(app: FastifyInstance): void {
     const admitted = admit(batchOf(req));
     if (!admitted.ok) return sendThrottled(reply, admitted.retryAfterSec);
     const isBotUa = isBotRequest(req.headers) ? 1 : 0;
-    for (const e of admitted.records) {
+    for (const raw of admitted.records) {
+      const e = scrubPII(raw) as Record<string, unknown>;
       await dbRun(
         `INSERT INTO app_errors (app, version, name, msg, stack, url, ua, visitor_id, session_id, context_json, created_at, env, is_bot,
                                  record_id)

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import Fastify from 'fastify';
 import { initDb, dbAll, dbRun } from '../server/db.js';
 import { randomUUID } from 'node:crypto';
-import { registerTelemetryRoutes, pruneTelemetry, pruneTelemetryScheduled, safeMeta, recordCreatedAtSec } from '../server/routes/telemetry.js';
+import { registerTelemetryRoutes, pruneTelemetry, pruneTelemetryScheduled, safeMeta, recordCreatedAtSec, scrubPII } from '../server/routes/telemetry.js';
 import { registerAnalyticsRoutes } from '../server/routes/analytics.js';
 
 const app = Fastify({ trustProxy: true, logger: false });
@@ -768,5 +768,53 @@ describe('Telemetry ingest — hardening', () => {
     expect(res.json()).toMatchObject({ ingested: 1 });
     const rows = await dbAll<{ event: string }>(`SELECT event FROM funnel_events WHERE tool = 'name-app'`);
     expect(rows).toEqual([{ event: 'n'.repeat(80) }]);
+  });
+});
+
+describe('Telemetry ingest — server-side PII scrub', () => {
+  it('replaces nested emails and redacts PII keys at any depth, keeping lookalike keys', () => {
+    const out = scrubPII({
+      a: { b: { note: 'contact bob.smith+x@example.co.uk now', list: ['x@y.io'] } },
+      deep: { password: 'hunter2', userEmail: 'u@v.com', api_key: 'k', token: 't' },
+      className: 'c', keyboard: 'k', scorecard: 9, tokens_used: 42,
+    }) as any;
+    expect(out.a.b.note).toBe('contact [email] now');
+    expect(out.a.b.list).toEqual(['[email]']);
+    expect(out.deep).toEqual({ password: '[redacted]', userEmail: '[redacted]', api_key: '[redacted]', token: '[redacted]' });
+    expect(out).toMatchObject({ className: 'c', keyboard: 'k', scorecard: 9, tokens_used: 42 });
+  });
+
+  it('truncates values deeper than depth 8', () => {
+    const v: any = { l1: { l2: { l3: { l4: { l5: { l6: { l7: { l8: { l9: 'secret@x.com' } } } } } } } } };
+    const out = scrubPII(v) as any;
+    expect(out.l1.l2.l3.l4.l5.l6.l7.l8).toBe('[truncated]');
+  });
+
+  it('scrubs a 16 KB adversarial stack quickly', () => {
+    const stack = 'a@'.repeat(8192);
+    const t0 = performance.now();
+    scrubPII({ stack });
+    expect(performance.now() - t0).toBeLessThan(100);
+  });
+
+  it('stores error msg/url and log fields with emails scrubbed', async () => {
+    const er = await inject('POST', '/api/telemetry/error', {
+      batch: [{ app: 'pii-app', version: '1', name: 'E', msg: 'failed for a@b.com', stack: 'at x (c@d.org)',
+        url: 'https://x.test/?u=e@f.net', ts: Date.now(), context: { nested: { email: 'z@z.com' } } }],
+    }, '10.9.9.1');
+    expect(er.statusCode).toBe(200);
+    const [row] = await dbAll<any>(`SELECT msg, stack, url, context_json FROM app_errors WHERE app = 'pii-app'`);
+    expect(row.msg).toBe('failed for [email]');
+    expect(row.stack).toBe('at x ([email])');
+    expect(row.url).toBe('https://x.test/?u=[email]');
+    expect(row.context_json).not.toContain('z@z.com');
+    const lr = await inject('POST', '/api/telemetry/log', {
+      batch: [{ app: 'pii-app', version: '1', level: 'info', msg: 'hi q@r.com', fields: { a: { who: 's@t.com' } }, ts: Date.now() }],
+    }, '10.9.9.2');
+    expect(lr.statusCode).toBe(200);
+    const [log] = await dbAll<any>(`SELECT msg, fields_json FROM app_logs WHERE app = 'pii-app'`);
+    expect(log.msg).toBe('hi [email]');
+    expect(log.fields_json).toContain('[email]');
+    expect(log.fields_json).not.toContain('s@t.com');
   });
 });

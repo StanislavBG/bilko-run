@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { SignInButton, useAuth } from '@clerk/clerk-react';
 import { API_BASE } from '../constants.js';
 import { trackFlow } from '../lib/telemetry.js';
+import { emitTopupOutcome } from '../lib/topup-outcome.js';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 
 interface IntakeField { key: string; label: string; required: boolean; maxLength: number; kind: 'text' | 'url' }
@@ -38,6 +39,10 @@ function WalletSection({ menu }: { menu: MenuPayload | null }) {
   const topup = params.get('topup');
 
   useEffect(() => {
+    emitTopupOutcome(window.location.search, sessionStorage, trackFlow);
+  }, []);
+
+  useEffect(() => {
     if (topup === 'success') {
       void refresh();
       // The webhook can land a moment after the redirect; check once more.
@@ -59,6 +64,7 @@ function WalletSection({ menu }: { menu: MenuPayload | null }) {
       });
       const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
       if (res.ok && data.url) {
+        trackFlow('checkout', 'checkout-redirect', { product: 'credits', plan: String(cents) });
         window.location.href = data.url;
         return;
       }
@@ -141,6 +147,7 @@ function MenuRow({ item }: { item: MenuEntry }) {
       const v = (values[f.key] ?? '').trim();
       if (v) intake[f.key] = v;
     }
+    trackFlow('checkout', 'click-buy', { product: 'menu', plan: item.id });
     try {
       const token = await getToken();
       const res = await fetch(`${API_BASE}/menu/${encodeURIComponent(item.id)}/order`, {
@@ -150,7 +157,7 @@ function MenuRow({ item }: { item: MenuEntry }) {
       });
       if (res.status === 201) {
         setDone(true);
-        trackFlow('checkout', 'click-buy', { product: 'menu', plan: item.id });
+        trackFlow('checkout', 'success', { product: 'menu', plan: item.id });
         setMessage({
           tone: 'ok',
           kind: 'download',

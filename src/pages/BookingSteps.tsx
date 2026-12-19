@@ -48,6 +48,8 @@ export function DetailsStep(p: DetailsProps) {
   return (
     <form
       className="bk-body bk-details"
+      data-track="hire-form-open"
+      data-track-redact
       noValidate
       onSubmit={(e) => { e.preventDefault(); if (valid && !p.busy) p.onSubmit(); }}
     >
@@ -109,6 +111,7 @@ export function DetailsStep(p: DetailsProps) {
         <button
           type="submit"
           className="bk-cta"
+          data-track="hire-book-free-hour"
           aria-disabled={!valid || p.busy}
           style={!valid || p.busy ? { opacity: 0.45, cursor: 'not-allowed', width: '100%' } : { width: '100%' }}
         >
@@ -202,6 +205,7 @@ export function AskTimeStep(p: AskTimeProps) {
   return (
     <form
       className="bk-body bk-details"
+      data-track-redact
       noValidate
       onSubmit={(e) => { e.preventDefault(); if (ok && !p.sent) p.onSubmit(); }}
     >
@@ -255,7 +259,7 @@ export function AskTimeStep(p: AskTimeProps) {
             <input type="text" name="website" tabIndex={-1} autoComplete="off" value={p.website} onChange={(e) => p.setWebsite(e.target.value)} />
           </label>
           <div className="bk-cta-block">
-            <button type="submit" className="bk-cta" disabled={!ok} style={ok ? { width: '100%' } : { opacity: 0.45, cursor: 'not-allowed', width: '100%' }}>
+            <button type="submit" className="bk-cta" data-track="hire-ask-time-send" disabled={!ok} style={ok ? { width: '100%' } : { opacity: 0.45, cursor: 'not-allowed', width: '100%' }}>
               Send
             </button>
             <Notice msg={p.msg} />

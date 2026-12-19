@@ -224,7 +224,7 @@ export function BookingPage() {
   }
 
   const askBtn = (
-    <button type="button" className="bk-link" style={{ padding: 0 }} onClick={openAsk}>
+    <button type="button" className="bk-link" style={{ padding: 0 }} data-track="hire-ask-time-open" onClick={openAsk}>
       None of these times work? Ask for another time
     </button>
   );
@@ -306,6 +306,7 @@ export function BookingPage() {
                             key={s.startMs}
                             type="button"
                             className="bk-slot"
+                            data-track="hire-pick-slot"
                             aria-pressed={on}
                             onClick={() => { setPickedMs(s.startMs); trackFlow('hire', 'pick-slot'); }}
                           >
@@ -340,6 +341,7 @@ export function BookingPage() {
                 <button
                   type="button"
                   className="bk-cta bk-cta-sm"
+                  data-track="hire-continue"
                   aria-disabled={!picked}
                   onClick={() => {
                     if (!picked) return;

@@ -48,7 +48,6 @@ export function DetailsStep(p: DetailsProps) {
   return (
     <form
       className="bk-body bk-details"
-      data-track="hire-form-open"
       data-track-redact
       noValidate
       onSubmit={(e) => { e.preventDefault(); if (valid && !p.busy) p.onSubmit(); }}

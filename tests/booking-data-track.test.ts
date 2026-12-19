@@ -7,7 +7,7 @@ import { DetailsStep, AskTimeStep } from '../src/pages/BookingSteps';
 
 const noop = () => {};
 const pv = { wd: 'Tue', mon: 'Nov', day: '3', dateLong: 'Tuesday, November 3', time: '6:30 PM', timeEnd: '7:30 PM', tzAbbr: 'PST', tomorrow: false };
-const NAMES = ['hire-pick-slot', 'hire-continue', 'hire-form-open', 'hire-book-free-hour', 'hire-ask-time-open', 'hire-ask-time-send'];
+const NAMES = ['hire-pick-slot', 'hire-continue', 'hire-book-free-hour', 'hire-ask-time-open', 'hire-ask-time-send'];
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => {
@@ -34,7 +34,7 @@ describe('booking page data-track', () => {
       website: '', setWebsite: noop, busy: false, msg: null, onChange: noop, onSubmit: noop,
     }));
     expect(redactedRegion(html)).toMatch(/<button[^>]*data-track="hire-book-free-hour"/);
-    expect(html).toContain('data-track="hire-form-open"');
+    expect(html).not.toMatch(/<form[^>]*\sdata-track="/);
   });
 
   it('AskTimeStep send is named and inside a redact wrapper', () => {
@@ -43,6 +43,7 @@ describe('booking page data-track', () => {
       website: '', setWebsite: noop, busy: false, msg: null, sent: false, onSubmit: noop, onBack: noop,
     }));
     expect(redactedRegion(html)).toMatch(/<button[^>]*data-track="hire-ask-time-send"/);
+    expect(html).not.toMatch(/<form[^>]*\sdata-track="/);
   });
 
   it('BookingPage buttons carry their data-track values', () => {

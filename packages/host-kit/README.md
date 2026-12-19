@@ -83,6 +83,9 @@ Full process: [docs/observability.md](https://github.com/StanislavBG/bilko-run/b
 - `track(name: string, props?: Record<string, unknown>): void` — one event to `/api/telemetry/event` (`funnel_events`). Auto-inits if you skip `initTelemetry`.
 - `trackFlow(flow: string, step: string, props?): void` — `track('<flow>.<step>', ...)`; kebab-case names, e.g. `trackFlow('checkout', 'click-buy', { product })`.
 - `flush(): void` — send the buffered events now.
+
+Sending (0.13.0): each batch goes by `navigator.sendBeacon`, and by `fetch` with `keepalive: true` when `sendBeacon` is missing, throws or returns `false`. A same-origin (relative) endpoint sends `application/json`; a cross-origin endpoint (`https://bilko.run/api/telemetry` off bilko.run) sends `text/plain;charset=UTF-8` with credentials omitted, which needs no CORS preflight and which `/api/telemetry/*` parses as JSON. Every `track()` / `trackFlow()` event carries `version` from `initTelemetry` (`'unknown'` when auto-initialized), as logs and errors do.
+
 - `log.info|warn|error(msg, fields)` — structured logs (`info` sampled at 10%).
 - `logError(err: Error, context?: Record<string, unknown>): void` — report a caught error (`app_errors`, de-duped).
 - `resolveEnv(): TelemetryEnv` — the env this page would report as (see below).

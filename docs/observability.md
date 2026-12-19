@@ -57,11 +57,12 @@ try { await save(); } catch (e) { logError(e as Error, { where: 'save' }); }
 
 - `initTelemetry({ app, version })`: idempotent. Also installs `window.error` and `unhandledrejection` capture. `app` is your slug. Optional `sampleInfo` (default 0.1) and `endpoint`.
 - `env`: host-kit 0.11.0+ stamps every event, log and error with `env`, resolved once at init: `prod` on bilko.run and www.bilko.run (automation there included; the bot filters handle it), otherwise `test` when the browser reports `navigator.webdriver` (Playwright, Selenium) and `dev` for everything else (localhost, LAN addresses, any other host). `initTelemetry({ app, version, env })` overrides it; any value but `prod`, `dev` or `test` is ignored. The host counts a record without `env` as prod, and host-kit before 0.11.0 sends none, so its local runs land in production numbers until you upgrade. `flows_report` and `errors_report` read `env=prod` by default (section 11).
-- `track(name, props)` → `POST /api/telemetry/event` → `funnel_events`. Auto-inits (app from `/projects/<slug>/`, version `unknown`) if you never called `initTelemetry`. `props.path` defaults to the current pathname.
+- `track(name, props)` → `POST /api/telemetry/event` → `funnel_events`. Each record carries the `version` from `initTelemetry` (stored as `funnel_events.version`). Auto-inits (app from `/projects/<slug>/`, version `unknown`) if you never called `initTelemetry`. `props.path` defaults to the current pathname.
 - `trackFlow(flow, step, props)`: sugar for `track('<flow>.<step>', { ...props, flow, step })`. Both parts must match `^[a-z0-9][a-z0-9-]{0,39}$`; otherwise the call is silently dropped.
 - `log.info|warn|error(msg, fields)` → `/api/telemetry/log` → `app_logs`. `info` is sampled (10% by default); `warn` and `error` are kept; `error` flushes immediately.
 - `logError(err, context)` → `/api/telemetry/error` → `app_errors`. 100% captured, de-duplicated at 3 per minute per fingerprint. Needs `initTelemetry` first.
 - Batched: one request per channel per 5 s, flushed on page hide. `flush()` forces it. Never throws.
+- Sending: each batch goes by `navigator.sendBeacon`; when that is missing, throws or returns `false` (queue full), the SDK sends the same batch with `fetch` (`keepalive: true`). A relative endpoint sends `application/json` with same-origin credentials. A cross-origin endpoint sends `text/plain;charset=UTF-8` (a CORS-safelisted type, so no preflight) with credentials omitted; the server parses it as JSON (section 10, CORS).
 - Default endpoint is relative (`/api/telemetry`) on bilko.run and `https://bilko.run/api/telemetry` elsewhere (local dev).
 
 ## 5. Primary-flow checklist for a new app
@@ -80,7 +81,7 @@ Keep it small: five flows with clean start/success pairs beat thirty loose event
 - No emails, tokens, passwords or free text in `props`, `fields` or `context`. Use ids, enums, counts and booleans.
 - Never put user-typed text, document contents, or prompts in an event.
 - Never attach price amounts to a person.
-- `stripPII` is a safety net, not a licence: any prop key matching `/(email|password|token|key|ssn|card|cvv|apikey)/i` has its value replaced with `[redacted]` before sending. Values are not inspected, so don't rely on it for free text under an innocent key.
+- The server scrubs emails and PII-named keys at any depth on ingest (section 10), and `stripPII` in the browser is a first pass. Both are a safety net, not a licence. In the browser, any prop key matching `/(email|password|token|key|ssn|card|cvv|apikey)/i` has its value replaced with `[redacted]` before sending. Values are not inspected, so don't rely on it for free text under an innocent key.
 - Use `data-track-redact` where a button label can carry personal text.
 
 ## 7. Verify
@@ -108,7 +109,8 @@ Every app follows these conventions.
 
 - **Pages.** Every route is auto-captured. Screens that do not change the URL emit `track('screen_view', { screen: '<kebab>' })`.
 - **Buttons.** Every primary button/link gets `data-track="<area>-<action>"` (kebab, unique per app). Monetization buttons use the prefix `buy-` / `tip-` / `subscribe-`; download buttons use `download-`.
-- **Monetization flow.** `trackFlow('checkout', step)` with steps `view-offer`, `click-buy`, `checkout-redirect`, `success`, `cancel` and props `{ product, plan? }`. Never price amounts tied to a person, never emails.
+- **Monetization flow.** `trackFlow('checkout', step)` with steps `view-offer`, `click-buy`, `checkout-redirect`, `success`, `cancel` and props `{ product, plan? }`. Never price amounts tied to a person, never emails. The server also writes `checkout.success` and `checkout.cancel` rows from the Stripe webhook (`server/routes/stripe.ts` `recordCheckoutFlowStep`), carrying the `session_id` / `visitor_id` of the originating checkout (its `checkout_start` row, else the `bilko_sid` / `bilko_vid` checkout metadata), so the client and server success land in one session in the flows report. A redelivered webhook adds no second row.
+- **Legacy endpoint.** `POST /api/analytics/event` (`server/routes/analytics.ts`) is legacy: it still accepts its allowlisted event names (`ALLOWED_EVENTS`) and answers `400` for any other. New tracking uses `track` / `trackFlow` (`/api/telemetry/event`).
 - **Download flow.** `trackFlow('download', step)` with steps `click-download`, `download-started`, `download-failed` and props `{ artifact, version, platform }`.
 - **Tip flow.** `trackFlow('tip', step)` with steps `click-tip`, `checkout-redirect`, `success`.
 - **Plain-HTML pages without a bundler** may post straight to the endpoint:
@@ -120,7 +122,7 @@ navigator.sendBeacon('/api/telemetry/event', new Blob([JSON.stringify({
 })], { type: 'application/json' }));
 ```
 
-The server stamps `session_id` / `visitor_id` from the cookies. Keep the `Blob` with type `application/json`: a bare string goes out as `text/plain`, which `/api/telemetry/event` does not parse (`server/routes/telemetry.ts` `batchOf`), so the batch is ignored (`ingested: 0`).
+The server stamps `session_id` / `visitor_id` from the cookies. `/api/telemetry/*` parses a JSON body sent as `application/json` or as `text/plain`, so a bare string passed to `sendBeacon` is ingested too.
 
 ## 10. Public telemetry beacons (endpoints, limits, retention)
 
@@ -138,6 +140,7 @@ Unauthenticated POST endpoints on bilko.run that any app (a browser bundle, a CL
 `MAX_BATCH` is 50 records; the server body limit is 2 MB (`server/index.ts`); stacks clamp at 16 KB, other strings at their column widths. Session columns are listed in section 2.
 
 - **Event time.** An event's `ts` (epoch ms) becomes `funnel_events.created_at` when it is a number, not in the future and at most 30 days old. Anything else, or no `ts`, is dated by server time. A desktop client that flushes its queue at the next boot still has its events counted on the day they happened.
+- **PII scrub.** Every event, log and error record is scrubbed at ingest (`server/routes/telemetry.ts` `scrubPII`), at any depth: an email inside any string becomes `[email]`, a value under a PII-named key (`email`, `password`, `token`, `apikey`, `api_key`, `ssn`, `cvv`, camelCase included) becomes `[redacted]`, and anything nested deeper than 8 levels becomes `[truncated]`.
 - **Resends.** A `recordId` string (`[A-Za-z0-9._:-]`, up to 80 chars) in an event's `props`, a log's `fields` or an error's `context` is stored as `record_id`. A partial UNIQUE index per app makes the insert skip a record whose id is already stored, so a retried flush or a replayed backlog never adds a second row. A record with no valid id is always inserted.
 
 ### Design constraint: zero user-facing auth
@@ -179,7 +182,10 @@ An install POST may carry `seeds`: the client's first-run setup steps and how ea
 
 ### CORS
 
-`@fastify/cors` restricts browser origins to bilko.run in production. It does not reject requests with no `Origin` header, so a desktop main process or CLI POSTs successfully. Cross-origin browser callers are blocked.
+`@fastify/cors` restricts browser origins to bilko.run in production. It does not reject requests with no `Origin` header, so a desktop main process or CLI POSTs successfully.
+
+- A cross-origin browser POST with content-type `text/plain` to `/api/telemetry/*` needs no preflight, so the host ingests it, but the response carries no CORS allow header and the page cannot read it. host-kit sends this way off bilko.run (section 4).
+- A cross-origin `application/json` request needs a preflight, which the host does not answer for other origins, so the browser never sends it.
 
 ### Admin surface
 

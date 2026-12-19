@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import Fastify from 'fastify';
 import { initDb, dbAll, dbRun } from '../server/db.js';
 import { registerTelemetryRoutes, pruneTelemetry, pruneTelemetryScheduled } from '../server/routes/telemetry.js';
+import { registerAnalyticsRoutes } from '../server/routes/analytics.js';
 
 const app = Fastify({ trustProxy: true, logger: false });
 registerTelemetryRoutes(app, { scheduledPrune: false });
@@ -654,5 +655,63 @@ describe('initDb — repair of mis-flagged Session Manager telemetry', () => {
     await dbRun("UPDATE funnel_events SET is_bot = 1 WHERE event = 'repair-sm-after'");
     await initDb();
     expect((await dbAll<{ is_bot: number }>("SELECT is_bot FROM funnel_events WHERE event = 'repair-sm-after'"))[0].is_bot).toBe(1);
+  });
+});
+
+describe('Telemetry ingest — text/plain bodies', () => {
+  const textApp = Fastify({ trustProxy: true, logger: false, bodyLimit: 1024 });
+  registerTelemetryRoutes(textApp, { scheduledPrune: false });
+  registerAnalyticsRoutes(textApp);
+  beforeAll(async () => { await textApp.ready(); });
+
+  function post(url: string, payload: string, ct = 'text/plain', ip = '10.9.0.1') {
+    return textApp.inject({ method: 'POST', url, headers: { 'content-type': ct, 'x-forwarded-for': ip }, payload });
+  }
+
+  it('ingests a text/plain JSON batch on /event', async () => {
+    const name = `tp_evt_${Date.now()}`;
+    const res = await post('/api/telemetry/event', JSON.stringify({ batch: [{ app: 'tp-app', name, props: {} }] }));
+    expect(res.statusCode).toBe(200);
+    expect(res.json().ingested).toBe(1);
+    const rows = await dbAll<{ event: string }>('SELECT event FROM funnel_events WHERE event = ?', name);
+    expect(rows).toHaveLength(1);
+  });
+
+  it('ingests text/plain;charset=UTF-8 on /error and /log', async () => {
+    const res = await post('/api/telemetry/error', JSON.stringify({ batch: [{ app: 'tp-app', name: 'E', msg: 'boom' }] }), 'text/plain;charset=UTF-8');
+    expect(res.statusCode).toBe(200);
+    expect(res.json().ingested).toBe(1);
+    expect(await dbAll('SELECT id FROM app_errors WHERE app = ?', 'tp-app')).toHaveLength(1);
+    const log = await post('/api/telemetry/log', JSON.stringify({ batch: [{ app: 'tp-app', level: 'info', msg: 'hi' }] }), 'text/plain; charset=UTF-8');
+    expect(log.json().ingested).toBe(1);
+  });
+
+  it('malformed text/plain JSON returns 400 and inserts nothing', async () => {
+    const res = await post('/api/telemetry/error', '{"batch": [');
+    expect(res.statusCode).toBe(400);
+    expect(await dbAll('SELECT id FROM app_errors')).toHaveLength(0);
+  });
+
+  it('oversized text/plain body returns 413', async () => {
+    const big = JSON.stringify({ batch: [{ app: 'tp-app', name: 'E', msg: 'x'.repeat(2000) }] });
+    const res = await post('/api/telemetry/error', big);
+    expect(res.statusCode).toBe(413);
+    expect(await dbAll('SELECT id FROM app_errors')).toHaveLength(0);
+  });
+
+  it('empty or non-batch text/plain returns 200 with ingested 0', async () => {
+    for (const payload of ['', '[]', '"x"', '{"batch":"nope"}', 'null']) {
+      const res = await post('/api/telemetry/event', payload);
+      expect(res.statusCode).toBe(200);
+      expect(res.json().ingested).toBe(0);
+    }
+  });
+
+  it('/api/analytics/click still gets the raw string (default parser)', async () => {
+    const ok = await post('/api/analytics/click', JSON.stringify({ path: '/tp-click', tag: 'a' }));
+    expect(ok.statusCode).toBe(204);
+    const bad = await post('/api/analytics/click', 'not json');
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json()).toEqual({ error: 'path required' });
   });
 });

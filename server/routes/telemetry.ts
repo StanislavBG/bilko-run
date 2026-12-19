@@ -410,6 +410,23 @@ function startScheduledPrune(app: FastifyInstance): void {
 
 export function registerTelemetryRoutes(app: FastifyInstance, opts: { scheduledPrune?: boolean } = {}): void {
   if (opts.scheduledPrune !== false) startScheduledPrune(app);
+  // Encapsulated so the text/plain parser below applies to /api/telemetry/* only.
+  app.register(async (scope) => registerTelemetryScope(scope));
+}
+
+// Cross-origin browser beacons (host-kit sendBeacon) send text/plain to stay a
+// CORS simple request; the body is JSON. No bodyLimit here: the app's applies.
+function registerTelemetryScope(app: FastifyInstance): void {
+  app.addContentTypeParser('text/plain', { parseAs: 'string' }, (_req, body, done) => {
+    const text = body as string;
+    if (text.trim() === '') return done(null, undefined);
+    try {
+      done(null, JSON.parse(text));
+    } catch (e) {
+      (e as { statusCode?: number }).statusCode = 400;
+      done(e as Error, undefined);
+    }
+  });
   // Alias endpoint — writes to the same funnel_events table as /api/analytics/event.
   // No ALLOWED_EVENTS check; apps may track any event name via the SDK.
   app.post('/api/telemetry/event', async (req, reply) => {

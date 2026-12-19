@@ -153,6 +153,9 @@ function flaggedSessionExclusion(flag: 'owner' | 'is_bot', sinceDay: string): Sq
   };
 }
 
+// Server-written commerce rows store an offer id (e.g. credits-10) in funnel_events.tool, not an app slug.
+const COMMERCE_EVENTS = ['checkout_start', 'checkout_expired', 'checkout_recovered'];
+
 export function registerAdminSessionRoutes(app: FastifyInstance): void {
   app.get('/api/admin/flows', async (req, reply) => {
     const admin = await requireAdmin(req, reply);
@@ -240,8 +243,9 @@ export function registerAdminSessionRoutes(app: FastifyInstance): void {
       dbAll<{ tool: string; session_id: string | null; n: number; last_ms: number }>(
         `SELECT tool, session_id, COUNT(*) AS n,
                 MAX(CAST(strftime('%s', created_at) AS INTEGER)) * 1000 AS last_ms
-           FROM funnel_events WHERE created_at >= ? AND tool IS NOT NULL AND tool != ''${appTool}${feWhere.sql}
-          GROUP BY tool, session_id`, sinceUtc, ...toolParams, ...feWhere.args),
+           FROM funnel_events WHERE created_at >= ? AND tool IS NOT NULL AND tool != ''
+            AND event NOT IN (${COMMERCE_EVENTS.map(() => '?').join(', ')})${appTool}${feWhere.sql}
+          GROUP BY tool, session_id`, sinceUtc, ...COMMERCE_EVENTS, ...toolParams, ...feWhere.args),
       dbAll<{ app: string; session_id: string | null; n: number; last_s: number }>(
         `SELECT app, session_id, COUNT(*) AS n, MAX(created_at) AS last_s FROM app_errors
           WHERE created_at >= ?${appFilter ? ' AND app = ?' : ''}${aeWhere.sql}

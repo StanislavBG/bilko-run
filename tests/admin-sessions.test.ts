@@ -449,6 +449,26 @@ describe('admin sessions', () => {
       expect(sm).toMatchObject({ views: 1, errors: 0, error_sessions: 0 });
     });
 
+    it('excludes server-written commerce rows from the per-app list', async () => {
+      const iso = new Date(Math.floor((Date.now() - 600_000) / 1000) * 1000).toISOString().slice(0, 19).replace('T', ' ');
+      for (const ev of ['checkout_start', 'checkout_expired', 'checkout_recovered']) {
+        await dbRun(
+          `INSERT INTO funnel_events (event, tool, metadata, created_at, session_id) VALUES (?, 'credits-10', '{}', ?, ?)`,
+          ev, iso, `commerce-${ev}`);
+      }
+      await dbRun(
+        `INSERT INTO funnel_events (event, tool, metadata, created_at, session_id) VALUES ('repo_open', 'git-viewer', '{}', ?, 'gv-sess')`,
+        iso);
+      await dbRun(
+        `INSERT INTO funnel_events (event, tool, metadata, created_at, session_id) VALUES ('checkout.success', 'shopapp', '{}', ?, 'shop-sess')`,
+        iso);
+      const { apps } = (await app.inject({ method: 'GET', url: '/api/admin/flows' })).json();
+      const slugs = apps.map((a: any) => a.app);
+      expect(slugs).toContain('git-viewer');
+      expect(slugs).not.toContain('credits-10');
+      expect(apps.find((a: any) => a.app === 'shopapp')).toMatchObject({ events: 1 });
+    });
+
     it('400s on a bad app value and rejects non-admins', async () => {
       expect((await app.inject({ method: 'GET', url: '/api/admin/flows?app=bad%20app!' })).statusCode).toBe(400);
       mockAdmin.mockImplementation(async (_r: any, reply: any) => { reply.status(401).send({ error: 'no' }); return null; });

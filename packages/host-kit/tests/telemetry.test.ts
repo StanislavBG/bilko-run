@@ -36,8 +36,10 @@ beforeEach(() => {
   const OrigBlob = globalThis.Blob;
   vi.stubGlobal('Blob', class extends OrigBlob {
     _body: any;
+    _type: string | undefined;
     constructor(parts: BlobPart[], opts?: BlobPropertyBag) {
       super(parts, opts);
+      this._type = opts?.type;
       try { this._body = JSON.parse(String(parts[0])); } catch { this._body = null; }
     }
   });
@@ -280,5 +282,61 @@ describe('env', () => {
     track('b');
     flush();
     expect(envs()).toEqual(['test', 'test']);
+  });
+});
+
+describe('flush delivery', () => {
+  const blobType = () => (beacon.mock.calls[0][1] as any)._type;
+
+  it('falls back to fetch with the same body when sendBeacon returns false', () => {
+    beacon.mockReturnValue(false);
+    const f = vi.fn(() => Promise.resolve(new Response()));
+    vi.stubGlobal('fetch', f);
+    initTelemetry({ app: 't', version: '1' });
+    track('x');
+    flush();
+    expect(f).toHaveBeenCalledTimes(1);
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://bilko.run/api/telemetry/event');
+    expect(JSON.parse(init.body as string)).toEqual(sent()[0].body);
+    expect(init).toMatchObject({ method: 'POST', keepalive: true, credentials: 'omit' });
+    expect((init.headers as Record<string, string>)['content-type']).toMatch(/^text\/plain/);
+  });
+
+  it('falls back to fetch when sendBeacon throws, and never throws itself', () => {
+    beacon.mockImplementation(() => { throw new Error('beacon boom'); });
+    const f = vi.fn(() => { throw new Error('fetch boom'); });
+    vi.stubGlobal('fetch', f);
+    initTelemetry({ app: 't', version: '1' });
+    track('x');
+    expect(() => flush()).not.toThrow();
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses text/plain for a cross-origin endpoint', () => {
+    initTelemetry({ app: 't', version: '1' });
+    track('x');
+    flush();
+    expect(blobType()).toBe('text/plain;charset=UTF-8');
+  });
+
+  it('keeps application/json for a same-origin endpoint', () => {
+    beacon.mockReturnValue(false);
+    const f = vi.fn(() => Promise.resolve(new Response()));
+    vi.stubGlobal('fetch', f);
+    initTelemetry({ app: 't', version: '1', endpoint: '/api/telemetry' });
+    track('x');
+    flush();
+    expect(blobType()).toBe('application/json');
+    const init = (f.mock.calls[0] as unknown as [string, RequestInit])[1];
+    expect((init.headers as Record<string, string>)['content-type']).toBe('application/json');
+    expect(init.credentials).toBe('same-origin');
+  });
+
+  it('event payloads carry version', () => {
+    initTelemetry({ app: 't', version: '9.9.9' });
+    track('x');
+    flush();
+    expect(sent()[0].body.batch[0].version).toBe('9.9.9');
   });
 });

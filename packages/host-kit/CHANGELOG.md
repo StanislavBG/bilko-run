@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.0
+
+### Minor Changes
+
+- Telemetry `flush()` no longer loses batches: when `navigator.sendBeacon` returns false or throws, the same body is sent with `fetch(..., { keepalive: true })`; fetch errors are swallowed and `flush()` never throws.
+- Cross-origin endpoints (any endpoint not starting with `/`, e.g. `https://bilko.run` from external apps and dev servers) now send `text/plain;charset=UTF-8` with `credentials: 'omit'`, so no CORS preflight is needed. Same-origin endpoints keep `application/json`.
+- `track()` events now carry `version` (from `initTelemetry({ version })`), like logs and errors.
+
 ## 0.12.0
 
 ### Minor Changes

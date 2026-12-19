@@ -187,7 +187,7 @@ export function track(name: string, props?: Record<string, unknown>): void {
     buf.push({
       kind: 'event',
       payload: {
-        app: cfg.app, env: cfg.env, name,
+        app: cfg.app, version: cfg.version, env: cfg.env, name,
         visitor_id: vid, session_id: sid,
         ts: Date.now(), props: stripPII(p),
       },
@@ -210,11 +210,21 @@ export function flush(): void {
     if (payloads.length === 0) continue;
     const url = `${cfg.endpoint}/${kind}`;
     const body = JSON.stringify({ batch: payloads });
-    if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
-      navigator.sendBeacon(url, new Blob([body], { type: 'application/json' }));
-    } else {
-      void fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: true }).catch(() => {});
-    }
+    // Cross-origin: text/plain is a CORS-safelisted type, so no preflight is needed.
+    const crossOrigin = !cfg.endpoint.startsWith('/');
+    const type = crossOrigin ? 'text/plain;charset=UTF-8' : 'application/json';
+    let ok = false;
+    try {
+      ok = typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function'
+        && navigator.sendBeacon(url, new Blob([body], { type }));
+    } catch { ok = false; }
+    if (ok) continue;
+    try {
+      void fetch(url, {
+        method: 'POST', headers: { 'content-type': type }, body, keepalive: true,
+        credentials: crossOrigin ? 'omit' : 'same-origin',
+      }).catch(() => {});
+    } catch { /* fetch missing or threw; never break the app */ }
   }
 }
 

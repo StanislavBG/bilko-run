@@ -25,7 +25,8 @@ import { WALLET_TOPUP_CENTS } from '../../shared/bilko-menu.js';
 import { creditPlay } from '../services/play-currency.js';
 import { refundPlayPurchase } from './play-currency.js';
 import { findPack } from '../../shared/play-currency-catalog.js';
-import { readSessionIds, isValidId } from '../session-identity.js';
+import { isValidId } from '../session-identity.js';
+import { checkoutIdMetadata } from '../services/checkout-ids.js';
 
 /**
  * Same-origin guard for caller-supplied redirect URLs (checkout success/cancel,
@@ -46,13 +47,14 @@ async function recordCheckoutOutcome(event: 'checkout_expired' | 'checkout_recov
   }
 }
 
-/** Product label for a flow-step row: web-product slug, else an offer id from metadata. */
+/** Product label for a flow-step row: metadata id, else 'credits' (wallet top-up), else 'payment-link', else 'unknown'. */
 function checkoutProduct(session: any): string {
   const m = session?.metadata ?? {};
   for (const v of [m.web_product, m.offer, m.agent_buy, m.play_pack]) {
     if (typeof v === 'string' && v) return v;
   }
-  if (typeof m.wallet_topup === 'string' && m.wallet_topup) return 'wallet-topup';
+  if (typeof m.wallet_topup === 'string' && m.wallet_topup) return 'credits';
+  if (typeof session?.payment_link === 'string' && session.payment_link) return 'payment-link';
   return 'unknown';
 }
 
@@ -116,15 +118,6 @@ async function ownerStartedCheckout(sessionId: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-/** bilko_vid/bilko_sid Checkout Session metadata from the request's validated session cookies. */
-export function checkoutIdMetadata(req: { headers: { cookie?: string }; bilkoIds?: { visitorId: string | null; sessionId: string | null } }): Record<string, string> {
-  const ids = req.bilkoIds ?? readSessionIds(req.headers.cookie);
-  const out: Record<string, string> = {};
-  if (isValidId(ids.visitorId)) out.bilko_vid = ids.visitorId;
-  if (isValidId(ids.sessionId)) out.bilko_sid = ids.sessionId;
-  return out;
 }
 
 export function safeUrl(raw: string | undefined, fallback: string): string {

@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { requireAuth } from '../clerk.js';
 import { verifyAgentApiKey } from '../services/agent-api-keys.js';
 import { getStripe } from '../services/stripe.js';
-import { checkoutIdMetadata } from './stripe.js';
+import { checkoutIdMetadata } from '../services/checkout-ids.js';
 import { getWalletCents } from '../services/wallet.js';
 import { WALLET_TOPUP_CENTS, formatCents } from '../../shared/bilko-menu.js';
 

@@ -107,6 +107,33 @@ describe('checkout flow-step rows from the Stripe webhook', () => {
     expect(await rows('checkout.success')).toHaveLength(1);
   });
 
+  it('wallet top-up -> product credits', async () => {
+    await seedStart('cs_flow_wallet');
+    await deliver('checkout.session.completed', {
+      ...completed('cs_flow_wallet', { wallet_topup: '500', wallet_email: 'b@test.com' }),
+      payment_status: 'paid', amount_subtotal: 500, payment_intent: null,
+    });
+    const r = await rows('checkout.success');
+    expect(r).toHaveLength(1);
+    expect(JSON.parse(r[0].metadata).product).toBe('credits');
+  });
+
+  it('payment link with no metadata -> product payment-link', async () => {
+    await seedStart('cs_flow_plink');
+    await deliver('checkout.session.completed', { ...completed('cs_flow_plink'), payment_link: 'plink_1' });
+    const r = await rows('checkout.success');
+    expect(r).toHaveLength(1);
+    expect(JSON.parse(r[0].metadata).product).toBe('payment-link');
+  });
+
+  it('empty payment_link and no metadata -> product unknown', async () => {
+    await seedStart('cs_flow_noplink');
+    await deliver('checkout.session.completed', { ...completed('cs_flow_noplink'), payment_link: '' });
+    const r = await rows('checkout.success');
+    expect(r).toHaveLength(1);
+    expect(JSON.parse(r[0].metadata).product).toBe('unknown');
+  });
+
   it('skips owner and test sessions', async () => {
     await seedStart('cs_flow_owner', 1);
     await deliver('checkout.session.completed', completed('cs_flow_owner'));

@@ -797,6 +797,36 @@ describe('Telemetry ingest — server-side PII scrub', () => {
     expect(performance.now() - t0).toBeLessThan(100);
   });
 
+  it('scrubs a 16 KB local@domain run under 200 ms', () => {
+    const t0 = performance.now();
+    scrubPII('a'.repeat(8000) + '@' + 'a'.repeat(8000));
+    expect(performance.now() - t0).toBeLessThan(200);
+  });
+
+  it('scrubs a 160 KB local@domain run under 200 ms', () => {
+    const t0 = performance.now();
+    scrubPII('a'.repeat(80000) + '@' + 'a'.repeat(80000));
+    expect(performance.now() - t0).toBeLessThan(200);
+  });
+
+  it('clamps strings to 16384 chars and still scrubs real addresses', () => {
+    const out = scrubPII('a'.repeat(20000) + '@x.com') as string;
+    expect(out.length).toBeLessThanOrEqual(16384);
+    expect(scrubPII('hi a.b+c@sub.example.co.uk!')).toBe('hi [email]!');
+  });
+
+  it('ingests a ~900 KB event prop fast with no email stored', async () => {
+    const body = { batch: [{ app: 'redos-app', name: 'big', props: { note: 'x@evil.com ' + 'a'.repeat(900000) } }] };
+    expect(Buffer.byteLength(JSON.stringify(body))).toBeLessThan(1_048_576);
+    const t0 = performance.now();
+    const res = await inject('POST', '/api/telemetry/event', body, '10.9.9.9');
+    expect(performance.now() - t0).toBeLessThan(1000);
+    expect(res.statusCode).toBe(200);
+    const rows = await dbAll<{ metadata: string | null }>(`SELECT metadata FROM funnel_events WHERE tool = 'redos-app'`);
+    expect(rows.length).toBe(1);
+    expect(rows[0].metadata ?? '').not.toMatch(/@/);
+  });
+
   it('stores error msg/url and log fields with emails scrubbed', async () => {
     const er = await inject('POST', '/api/telemetry/error', {
       batch: [{ app: 'pii-app', version: '1', name: 'E', msg: 'failed for a@b.com', stack: 'at x (c@d.org)',

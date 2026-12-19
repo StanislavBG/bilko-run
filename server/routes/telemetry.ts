@@ -253,7 +253,10 @@ function eventVersion(e: Record<string, unknown>): string | null {
  * JSON for a metadata blob, always valid and at most maxBytes chars. Over the cap it
  * keeps only flow/step (strings, 40 chars each) and marks the blob _truncated.
  */
-const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+// Bounded quantifiers (RFC lengths) keep backtracking linear in input size.
+const EMAIL_RE = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}/g;
+// Strings are cut to this length BEFORE the email pattern runs (security boundary).
+const SCRUB_MAX_STRING = 16384;
 const PII_KEY_RE = /(^|[^a-z])(email|password|token|apikey|api_key|ssn|cvv)($|[^a-z])/i;
 const SCRUB_MAX_DEPTH = 8;
 
@@ -264,7 +267,10 @@ function isPIIKey(key: string): boolean {
 /** Server-side PII scrub at ingest: emails in any string become [email], PII-named keys
  *  become [redacted], anything nested deeper than depth 8 becomes [truncated]. */
 export function scrubPII(value: unknown, depth = 0): unknown {
-  if (typeof value === 'string') return value.replace(EMAIL_RE, '[email]');
+  if (typeof value === 'string') {
+    const s = value.length > SCRUB_MAX_STRING ? value.slice(0, SCRUB_MAX_STRING) : value;
+    return s.replace(EMAIL_RE, '[email]');
+  }
   if (value === null || typeof value !== 'object') return value;
   if (depth >= SCRUB_MAX_DEPTH) return '[truncated]';
   if (Array.isArray(value)) return value.map((v) => scrubPII(v, depth + 1));

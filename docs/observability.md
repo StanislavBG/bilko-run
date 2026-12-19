@@ -213,7 +213,7 @@ From your own repo, read your app's numbers with the `bilko-host` MCP report too
 
 - rows flagged `is_admin` (requests made while signed in as admin);
 - every device seen signed in as admin in the last 30 days, including its signed-out visits: its `bilko_vid` cookie id, and for page hits and clicks its IP+user-agent hash;
-- every device marked as the owner's on `/admin/secrets`, however long ago it last signed in;
+- every device marked as the owner's on `/admin/secrets`, however long ago it last signed in (`POST`/`DELETE /api/admin/internal-device` mark or unmark the requesting browser's cookie id, or any id given as a UUID in `body.visitorId`, such as a desktop install's telemetry `visitor_id`);
 - rows sent with the `bilko_internal=1` marker cookie (the owner's automation): see [Internal traffic marker](host-contract.md#internal-traffic-marker).
 
 `flows_report` also drops events and errors from any session with an admin or marked page view. `sessions_report` drops the whole session.

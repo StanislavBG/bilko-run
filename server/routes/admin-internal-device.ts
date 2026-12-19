@@ -1,10 +1,10 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { requireAdmin, requireAdminSession } from '../clerk.js';
 import { dbAll, dbGet, dbRun } from '../db.js';
-import { readSessionIds } from '../session-identity.js';
+import { readSessionIds, UUID_RE } from '../session-identity.js';
 import { parseUa } from '../services/analytics.js';
 
-// Marks the requesting browser's bilko_vid cookie id as one of the owner's own devices (internal_devices).
+// Marks the requesting browser's bilko_vid cookie id (or an explicit body.visitorId) as one of the owner's own devices (internal_devices).
 // loadOwnerIds() in server/traffic-filters.ts counts every marked id as the owner's with no time window, so the
 // traffic console's Mine filter drops the device's visits even while it is signed out.
 
@@ -28,6 +28,27 @@ export interface InternalDeviceState {
 /** The request's own bilko_vid cookie id; never the id the session-identity hook mints for a cookieless request. */
 function cookieVisitorId(req: FastifyRequest): string | null {
   return readSessionIds(req.headers.cookie).visitorId;
+}
+
+const BAD_VISITOR_ID = 'visitorId must be a bilko_vid UUID (8-4-4-4-12 hex digits).';
+
+/**
+ * The id a mark or unmark targets: body.visitorId when given (any device, e.g. a desktop install with no
+ * browser cookie), else the request's own cookie id. Sends the 400 and returns null when neither is usable.
+ */
+function targetVisitorId(req: FastifyRequest, reply: FastifyReply): string | null {
+  const body = req.body;
+  const given = body !== null && typeof body === 'object' ? (body as { visitorId?: unknown }).visitorId : undefined;
+  if (given !== undefined && given !== null) {
+    if (typeof given !== 'string' || !UUID_RE.test(given)) {
+      reply.status(400).send({ error: BAD_VISITOR_ID });
+      return null;
+    }
+    return given.toLowerCase();
+  }
+  const own = cookieVisitorId(req);
+  if (!own) reply.status(400).send({ error: NO_VISITOR_COOKIE });
+  return own;
 }
 
 /** A default label from the marking request's user agent, e.g. "Chrome on Mac"; null when nothing is recognised. */
@@ -65,11 +86,8 @@ export function registerAdminInternalDeviceRoutes(app: FastifyInstance): void {
   // Marking and unmarking change what the console counts as the owner, so they need a real Clerk admin session.
   app.post('/api/admin/internal-device', async (req, reply) => {
     if (!(await requireAdminSession(req, reply))) return;
-    const visitorId = cookieVisitorId(req);
-    if (!visitorId) {
-      reply.status(400).send({ error: NO_VISITOR_COOKIE });
-      return;
-    }
+    const visitorId = targetVisitorId(req, reply);
+    if (!visitorId) return;
     const body = req.body;
     const label = body !== null && typeof body === 'object' ? (body as { label?: unknown }).label : undefined;
     if (label !== undefined && label !== null && typeof label !== 'string') {
@@ -83,17 +101,14 @@ export function registerAdminInternalDeviceRoutes(app: FastifyInstance): void {
        ON CONFLICT(visitor_id) DO UPDATE SET label = COALESCE(?, internal_devices.label)`,
       visitorId, given ?? userAgentLabel(req.headers['user-agent']), Date.now(), given,
     );
-    return await readState(visitorId);
+    return await readState(cookieVisitorId(req));
   });
 
   app.delete('/api/admin/internal-device', async (req, reply) => {
     if (!(await requireAdminSession(req, reply))) return;
-    const visitorId = cookieVisitorId(req);
-    if (!visitorId) {
-      reply.status(400).send({ error: NO_VISITOR_COOKIE });
-      return;
-    }
+    const visitorId = targetVisitorId(req, reply);
+    if (!visitorId) return;
     await dbRun(`DELETE FROM internal_devices WHERE visitor_id = ?`, visitorId);
-    return await readState(visitorId);
+    return await readState(cookieVisitorId(req));
   });
 }

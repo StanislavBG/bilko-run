@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "slug": "session-manager",
   "version": "0.1.0",
-  "builtAt": "2026-11-26T17:49:56.757Z",
-  "gitSha": "9e3a35dd",
+  "builtAt": "2026-12-19T19:43:13.428Z",
+  "gitSha": "32bc63bee",
   "gitBranch": "HEAD",
   "hostKit": {
     "version": "0.0.0"
@@ -14,7 +14,7 @@
   },
   "health": {},
   "bundle": {
-    "sizeBytesGz": 1430324,
+    "sizeBytesGz": 1430362,
     "fileCount": 77
   },
   "widget": {

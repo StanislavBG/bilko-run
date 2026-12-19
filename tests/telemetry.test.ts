@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import Fastify from 'fastify';
 import { initDb, dbAll, dbRun } from '../server/db.js';
-import { registerTelemetryRoutes, pruneTelemetry, pruneTelemetryScheduled } from '../server/routes/telemetry.js';
+import { randomUUID } from 'node:crypto';
+import { registerTelemetryRoutes, pruneTelemetry, pruneTelemetryScheduled, safeMeta, recordCreatedAtSec } from '../server/routes/telemetry.js';
 import { registerAnalyticsRoutes } from '../server/routes/analytics.js';
 
 const app = Fastify({ trustProxy: true, logger: false });
@@ -287,7 +288,7 @@ describe('Telemetry abuse controls — identity-free, silent', () => {
   });
 
   it('per-install hourly limit answers 429 + Retry-After, never a silent 200', async () => {
-    const visitor = `install-${Math.random()}`;
+    const visitor = randomUUID();
     const statuses: number[] = [];
     let retryAfter = 0;
     // 5 requests × 50 records = 250 > the 200/hour per-install cap.
@@ -308,7 +309,7 @@ describe('Telemetry abuse controls — identity-free, silent', () => {
   });
 
   it('a refused batch consumes no quota: 190 used, 20 refused, then 10 fits', async () => {
-    const visitor = `install-${Math.random()}`;
+    const visitor = randomUUID();
     const mk = (n: number) => ({
       batch: Array.from({ length: n }, () => ({ app: 'peek-app', msg: 'x', visitor_id: visitor })),
     });
@@ -388,8 +389,8 @@ describe('Telemetry ingest — /api/telemetry/event version attribution', () => 
   it('persists the version from props.appVersion and from a top-level version', async () => {
     const res = await inject('POST', '/api/telemetry/event', {
       batch: [
-        { app: 'version-app', name: 'app.launch', visitor_id: 'v1', props: { appVersion: '0.82.0' } },
-        { app: 'version-app', name: 'app.launch', visitor_id: 'v2', version: '0.83.0' },
+        { app: 'version-app', name: 'app.launch', visitor_id: 'a0000000-0000-4000-8000-000000000001', props: { appVersion: '0.82.0' } },
+        { app: 'version-app', name: 'app.launch', visitor_id: 'a0000000-0000-4000-8000-000000000002', version: '0.83.0' },
       ],
     }, '10.9.0.1');
     expect(res.statusCode).toBe(200);
@@ -421,16 +422,17 @@ describe('Telemetry ingest — /api/telemetry/event client time', () => {
 
   const iso = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
 
+  const TS_VID = 'a0000000-0000-4000-8000-0000000000f1';
   it('dates an event by its own ts when plausible, else by server time', async () => {
     const before = Date.now();
     const twoDaysAgo = before - 2 * 86_400_000;
     const res = await inject('POST', '/api/telemetry/event', {
       batch: [
-        { app: 'ts-app', name: 'late', visitor_id: 'ts1', ts: twoDaysAgo },
-        { app: 'ts-app', name: 'future', visitor_id: 'ts1', ts: before + 86_400_000 },
-        { app: 'ts-app', name: 'ancient', visitor_id: 'ts1', ts: before - 31 * 86_400_000 },
-        { app: 'ts-app', name: 'string', visitor_id: 'ts1', ts: String(twoDaysAgo) },
-        { app: 'ts-app', name: 'none', visitor_id: 'ts1' },
+        { app: 'ts-app', name: 'late', visitor_id: TS_VID, ts: twoDaysAgo },
+        { app: 'ts-app', name: 'future', visitor_id: TS_VID, ts: before + 86_400_000 },
+        { app: 'ts-app', name: 'ancient', visitor_id: TS_VID, ts: before - 31 * 86_400_000 },
+        { app: 'ts-app', name: 'string', visitor_id: TS_VID, ts: String(twoDaysAgo) },
+        { app: 'ts-app', name: 'none', visitor_id: TS_VID },
       ],
     }, '10.12.0.1');
     expect(res.statusCode).toBe(200);
@@ -453,7 +455,7 @@ describe('Telemetry ingest — recordId deduplication', () => {
 
   it('stores an event once per recordId, across batches and inside one batch', async () => {
     const rec = (recordId?: string, app = 'dedup-app') => ({
-      app, name: 'app.launch', visitor_id: 'd1', props: recordId ? { recordId } : {},
+      app, name: 'app.launch', visitor_id: 'a0000000-0000-4000-8000-0000000000d1', props: recordId ? { recordId } : {},
     });
     const first = await inject('POST', '/api/telemetry/event', {
       batch: [rec('r-1'), rec('r-1'), rec('r-2'), rec(), rec()],
@@ -477,8 +479,8 @@ describe('Telemetry ingest — recordId deduplication', () => {
   });
 
   it('stores a log line once per fields.recordId and an error once per context.recordId', async () => {
-    const log = { app: 'dedup-app', level: 'warn', msg: 'w', visitor_id: 'd2', fields: { recordId: 'l-1' } };
-    const err = { app: 'dedup-app', name: 'E', msg: 'e', stack: 'at x', visitor_id: 'd2', context: { recordId: 'e-1' } };
+    const log = { app: 'dedup-app', level: 'warn', msg: 'w', visitor_id: 'a0000000-0000-4000-8000-0000000000d2', fields: { recordId: 'l-1' } };
+    const err = { app: 'dedup-app', name: 'E', msg: 'e', stack: 'at x', visitor_id: 'a0000000-0000-4000-8000-0000000000d2', context: { recordId: 'e-1' } };
     for (let i = 0; i < 2; i++) {
       expect((await inject('POST', '/api/telemetry/log', { batch: [log, log] }, '10.13.0.2')).statusCode).toBe(200);
       expect((await inject('POST', '/api/telemetry/error', { batch: [err, err] }, '10.13.0.2')).statusCode).toBe(200);
@@ -525,8 +527,10 @@ describe('Telemetry ingest — session cookie stamping', () => {
     if (cookie) headers.cookie = cookie;
     return app.inject({ method: 'POST', url, headers, body: JSON.stringify(body) });
   }
-  const ev = (tool: string) => ({ app: tool, name: 'cookie_ev', session_id: 'body-sid', visitor_id: 'body-vid', props: {} });
-  const er = (tool: string) => ({ app: tool, version: '1.0.0', name: 'E', msg: 'm', session_id: 'body-sid', visitor_id: 'body-vid', ts: Date.now() });
+  const BSID = '33333333-3333-4333-8333-333333333333';
+  const BVID = '44444444-4444-4444-8444-444444444444';
+  const ev = (tool: string, sid = BSID, vid = BVID) => ({ app: tool, name: 'cookie_ev', session_id: sid, visitor_id: vid, props: {} });
+  const er = (tool: string, sid = BSID, vid = BVID) => ({ app: tool, version: '1.0.0', name: 'E', msg: 'm', session_id: sid, visitor_id: vid, ts: Date.now() });
 
   it('cookie ids override body ids in funnel_events', async () => {
     const res = await injectCookie('/api/telemetry/event', { batch: [ev('ck-ev1')] }, `bilko_sid=${SID}; bilko_vid=${VID}`, '10.1.0.1');
@@ -545,13 +549,22 @@ describe('Telemetry ingest — session cookie stamping', () => {
   it('keeps body ids when there is no cookie', async () => {
     await injectCookie('/api/telemetry/event', { batch: [ev('ck-ev2')] }, undefined, '10.1.0.3');
     const rows = await dbAll<{ session_id: string; visitor_id: string }>('SELECT session_id, visitor_id FROM funnel_events WHERE tool = ?', 'ck-ev2');
-    expect(rows).toEqual([{ session_id: 'body-sid', visitor_id: 'body-vid' }]);
+    expect(rows).toEqual([{ session_id: BSID, visitor_id: BVID }]);
+  });
+
+  it('stores a non-UUID body id as NULL when there is no cookie', async () => {
+    await injectCookie('/api/telemetry/event', { batch: [ev('ck-ev3', 'body-sid', 'body-vid')] }, undefined, '10.1.0.5');
+    await injectCookie('/api/telemetry/error', { batch: [er('ck-er3', 'body-sid', BVID)] }, undefined, '10.1.0.6');
+    expect(await dbAll('SELECT session_id, visitor_id FROM funnel_events WHERE tool = ?', 'ck-ev3'))
+      .toEqual([{ session_id: null, visitor_id: null }]);
+    expect(await dbAll('SELECT session_id, visitor_id FROM app_errors WHERE app = ?', 'ck-er3'))
+      .toEqual([{ session_id: null, visitor_id: BVID }]);
   });
 
   it('ignores a malformed cookie value', async () => {
     await injectCookie('/api/telemetry/error', { batch: [er('ck-er2')] }, 'bilko_sid=not-a-uuid; bilko_vid=zzz', '10.1.0.4');
     const rows = await dbAll<{ session_id: string; visitor_id: string }>('SELECT session_id, visitor_id FROM app_errors WHERE app = ?', 'ck-er2');
-    expect(rows).toEqual([{ session_id: 'body-sid', visitor_id: 'body-vid' }]);
+    expect(rows).toEqual([{ session_id: BSID, visitor_id: BVID }]);
   });
 });
 
@@ -573,8 +586,8 @@ describe('Telemetry ingest — is_bot from the request UA', () => {
   }
 
   async function ingest(tool: string, ua: string, ip: string, extra: Record<string, string> = {}) {
-    const ev = await injectUa('/api/telemetry/event', { batch: [{ app: tool, name: 'repo_opened', visitor_id: `${tool}-v`, props: {} }] }, ua, ip, extra);
-    const er = await injectUa('/api/telemetry/error', { batch: [{ app: tool, version: '1.0.0', name: 'TypeError', msg: 'boom', visitor_id: `${tool}-v`, ts: Date.now() }] }, ua, ip, extra);
+    const ev = await injectUa('/api/telemetry/event', { batch: [{ app: tool, name: 'repo_opened', visitor_id: 'a0000000-0000-4000-8000-0000000000b0', props: {} }] }, ua, ip, extra);
+    const er = await injectUa('/api/telemetry/error', { batch: [{ app: tool, version: '1.0.0', name: 'TypeError', msg: 'boom', visitor_id: 'a0000000-0000-4000-8000-0000000000b0', ts: Date.now() }] }, ua, ip, extra);
     expect([ev.statusCode, er.statusCode]).toEqual([200, 200]);
     const events = await dbAll<{ is_bot: number }>('SELECT is_bot FROM funnel_events WHERE tool = ?', tool);
     const errors = await dbAll<{ is_bot: number }>('SELECT is_bot FROM app_errors WHERE app = ?', tool);
@@ -713,5 +726,47 @@ describe('Telemetry ingest — text/plain bodies', () => {
     const bad = await post('/api/analytics/click', 'not json');
     expect(bad.statusCode).toBe(400);
     expect(bad.json()).toEqual({ error: 'path required' });
+  });
+});
+
+describe('Telemetry ingest — hardening', () => {
+  it('safeMeta over the cap returns valid JSON with clamped flow/step', () => {
+    const val = { flow: 'f'.repeat(5000), step: 's'.repeat(5000), props: 'x'.repeat(10_000) };
+    const out = safeMeta(val, 4000);
+    expect(out.length).toBeLessThanOrEqual(4000);
+    expect(JSON.parse(out)).toEqual({ _truncated: true, flow: 'f'.repeat(40), step: 's'.repeat(40) });
+    expect(safeMeta({ a: 1 }, 4000)).toBe('{"a":1}');
+  });
+
+  it('recordCreatedAtSec falls back to server time for implausible ts', () => {
+    const now = 1_800_000_000_000;
+    const nowSec = Math.floor(now / 1000);
+    for (const ts of [now + 86_400_000, 'abc', now - 60 * 86_400_000, NaN]) {
+      const v = recordCreatedAtSec(ts, now);
+      expect(Number.isInteger(v)).toBe(true);
+      expect(v).toBe(nowSec);
+    }
+    expect(recordCreatedAtSec(now - 1500, now)).toBe(Math.floor((now - 1500) / 1000));
+  });
+
+  it('log/error created_at are integer seconds for a future ts', async () => {
+    const before = Math.floor(Date.now() / 1000);
+    await inject('POST', '/api/telemetry/log', { batch: [{ app: 'hard-app', level: 'info', msg: 'm', ts: Date.now() + 86_400_000 }] }, '10.40.0.1');
+    await inject('POST', '/api/telemetry/error', { batch: [{ app: 'hard-app', msg: 'm', ts: 'nope' }] }, '10.40.0.2');
+    const after = Math.floor(Date.now() / 1000);
+    for (const t of ['app_logs', 'app_errors']) {
+      const [r] = await dbAll<{ created_at: number }>(`SELECT created_at FROM ${t} WHERE app = 'hard-app'`);
+      expect(Number.isInteger(r.created_at)).toBe(true);
+      expect(r.created_at >= before && r.created_at <= after).toBe(true);
+    }
+  });
+
+  it('skips events whose name is empty after trimming, keeps the 80-char clamp', async () => {
+    const res = await inject('POST', '/api/telemetry/event', {
+      batch: [{ app: 'name-app', name: '   ' }, { app: 'name-app', name: '' }, { app: 'name-app', name: 'n'.repeat(100) }],
+    }, '10.40.0.3');
+    expect(res.json()).toMatchObject({ ingested: 1 });
+    const rows = await dbAll<{ event: string }>(`SELECT event FROM funnel_events WHERE tool = 'name-app'`);
+    expect(rows).toEqual([{ event: 'n'.repeat(80) }]);
   });
 });

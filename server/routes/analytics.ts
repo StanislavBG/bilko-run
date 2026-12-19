@@ -5,6 +5,7 @@ import { classifyReferrer, parseUa, isBotRequest } from '../services/analytics.j
 import { slugFromPath, visitorHash, stableVisitorId, sessionCookie, markAutomationVisitor, isAutomationVisitor, recordClickForBurst, automationBackfillStmts } from '../page-hits.js';
 import { readSessionIds, isValidId } from '../session-identity.js';
 import { internalFlag } from '../internal-traffic.js';
+import { safeMeta } from './telemetry.js';
 import { getRegistrySnapshot } from '../registry-runtime.js';
 
 // Event allowlist (must match client-side enum).
@@ -229,7 +230,7 @@ export function registerAnalyticsRoutes(app: FastifyInstance): void {
 
       let metadata: string | null = null;
       if (body?.metadata != null) {
-        try { metadata = JSON.stringify(body.metadata).slice(0, 2000); } catch { metadata = null; }
+        metadata = safeMeta(body.metadata, 2000);
       }
 
       // Same rule as every other ingest path: the request's own headers decide is_bot.

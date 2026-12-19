@@ -28,6 +28,16 @@ describe('POST /api/analytics/event', () => {
     expect(rows).toEqual([{ event: 'page_view', tool: 'projects' }]);
   });
 
+  it('stores oversized metadata as valid JSON within 2000 chars', async () => {
+    const res = await post({ event: 'page_view', tool: 'meta-big', metadata: { flow: 'f'.repeat(500), blob: 'x'.repeat(5000) } });
+    expect(res.statusCode).toBe(200);
+    const rows = await dbAll<{ ok: number; len: number }>(
+      'SELECT json_valid(metadata) AS ok, length(metadata) AS len FROM funnel_events WHERE tool = ?', 'meta-big');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].ok).toBe(1);
+    expect(rows[0].len).toBeLessThanOrEqual(2000);
+  });
+
   it('still rejects unknown events with 400', async () => {
     const res = await post({ event: 'not_a_real_event' });
     expect(res.statusCode).toBe(400);

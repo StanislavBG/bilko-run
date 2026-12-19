@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { dbRun, dbGet, dbAll } from '../db.js';
-import { readSessionIds } from '../session-identity.js';
+import { readSessionIds, isValidId } from '../session-identity.js';
 import { internalFlag } from '../internal-traffic.js';
 import { beaconTag, isBotRequest } from '../services/analytics.js';
 
@@ -162,12 +162,14 @@ function batchOf(req: { body?: unknown; headers: { cookie?: string } }): unknown
   const body = req.body as { batch?: unknown[] } | null;
   const batch = Array.isArray(body?.batch) ? body!.batch!.slice(0, MAX_BATCH) : [];
   const ids = readSessionIds(req.headers.cookie);
-  if (!ids.sessionId && !ids.visitorId) return batch;
   return batch.map((r) => {
     if (!r || typeof r !== 'object' || Array.isArray(r)) return r;
     const rec = { ...(r as Record<string, unknown>) };
     if (ids.sessionId) rec.session_id = ids.sessionId;
     if (ids.visitorId) rec.visitor_id = ids.visitorId;
+    // A body id that is not a UUID is never stored: no cookie id means NULL.
+    if (rec.session_id !== undefined && !isValidId(rec.session_id)) delete rec.session_id;
+    if (rec.visitor_id !== undefined && !isValidId(rec.visitor_id)) delete rec.visitor_id;
     return rec;
   });
 }
@@ -218,6 +220,11 @@ function clamp(s: unknown, n: number): string {
   return typeof s === 'string' ? s.slice(0, n) : String(s ?? '').slice(0, n);
 }
 
+/** A validated id (batchOf already dropped invalid ones), or NULL when absent. */
+function idOrNull(v: unknown): string | null {
+  return isValidId(v) ? v : null;
+}
+
 function clampInt(v: unknown, max: number): number | null {
   const n = typeof v === 'number' ? v : Number(v);
   if (!Number.isFinite(n)) return null;
@@ -235,8 +242,22 @@ function eventVersion(e: Record<string, unknown>): string | null {
   return v || null;
 }
 
-function safeMeta(val: unknown, maxBytes: number): string {
-  try { return JSON.stringify(val ?? {}).slice(0, maxBytes); } catch { return '{}'; }
+/**
+ * JSON for a metadata blob, always valid and at most maxBytes chars. Over the cap it
+ * keeps only flow/step (strings, 40 chars each) and marks the blob _truncated.
+ */
+export function safeMeta(val: unknown, maxBytes: number): string {
+  let s: string | undefined;
+  try { s = JSON.stringify(val ?? {}); } catch { s = undefined; }
+  if (typeof s === 'string' && s.length <= maxBytes) return s;
+  const out: { flow?: string; step?: string; _truncated: true } = { _truncated: true };
+  if (val && typeof val === 'object' && !Array.isArray(val)) {
+    const v = val as Record<string, unknown>;
+    if (typeof v.flow === 'string') out.flow = v.flow.slice(0, 40);
+    if (typeof v.step === 'string') out.step = v.step.slice(0, 40);
+  }
+  const t = JSON.stringify(out);
+  return t.length <= maxBytes ? t : '{}';
 }
 
 // --- Client time and record identity -----------------------------------------
@@ -251,6 +272,13 @@ export function eventCreatedAt(ts: unknown, nowMs: number = Date.now()): string 
   const plausible = typeof ts === 'number' && Number.isFinite(ts)
     && ts <= nowMs && ts >= nowMs - EVENT_TS_MAX_AGE_MS;
   return new Date(plausible ? ts : nowMs).toISOString().slice(0, 19).replace('T', ' ');
+}
+
+/** app_logs/app_errors created_at (integer epoch seconds), same plausibility test as eventCreatedAt. */
+export function recordCreatedAtSec(ts: unknown, nowMs: number = Date.now()): number {
+  const plausible = typeof ts === 'number' && Number.isFinite(ts)
+    && ts <= nowMs && ts >= nowMs - EVENT_TS_MAX_AGE_MS;
+  return Math.floor((plausible ? ts : nowMs) / 1000);
 }
 
 // Clients stamp every record with a recordId inside its JSON blob (props for
@@ -431,7 +459,8 @@ function registerTelemetryScope(app: FastifyInstance): void {
   // No ALLOWED_EVENTS check; apps may track any event name via the SDK.
   app.post('/api/telemetry/event', async (req, reply) => {
     if (!bumpAndCheck(ipKey(req as any), 1200)) return reply.code(429).send({ error: 'rate_limited' });
-    const admitted = admit(batchOf(req));
+    // Records with an empty name (after trimming) are dropped before any quota charge.
+    const admitted = admit(batchOf(req), (e) => typeof e.name === 'string' && e.name.trim() !== '');
     if (!admitted.ok) return sendThrottled(reply, admitted.retryAfterSec);
     const isBotUa = isBotRequest(req.headers) ? 1 : 0;
     for (const e of admitted.records) {
@@ -443,8 +472,8 @@ function registerTelemetryScope(app: FastifyInstance): void {
         clamp(e.name, 80),
         clamp(e.app, 60),
         safeMeta(e.props, MAX_FIELD_BYTES),
-        clamp(e.session_id, 80),
-        clamp(e.visitor_id, 80),
+        idOrNull(e.session_id),
+        idOrNull(e.visitor_id),
         clamp((e.props as Record<string, unknown> | undefined)?.path, 200),
         eventVersion(e),
         envOf(e),
@@ -474,10 +503,10 @@ function registerTelemetryScope(app: FastifyInstance): void {
         clamp(l.version, 20),
         String(l.level),
         clamp(l.msg, 500),
-        clamp(l.visitor_id, 80),
-        clamp(l.session_id, 80),
+        idOrNull(l.visitor_id),
+        idOrNull(l.session_id),
         safeMeta(l.fields, MAX_FIELD_BYTES),
-        Math.floor((typeof l.ts === 'number' ? l.ts : Date.now()) / 1000),
+        recordCreatedAtSec(l.ts),
         envOf(l),
         recordIdOf(l.fields),
       );
@@ -504,10 +533,10 @@ function registerTelemetryScope(app: FastifyInstance): void {
         clamp(e.stack, MAX_STACK_BYTES),
         clamp(e.url, 500),
         clamp(e.ua, 200),
-        clamp(e.visitor_id, 80),
-        clamp(e.session_id, 80),
+        idOrNull(e.visitor_id),
+        idOrNull(e.session_id),
         safeMeta(e.context, MAX_FIELD_BYTES),
-        Math.floor((typeof e.ts === 'number' ? e.ts : Date.now()) / 1000),
+        recordCreatedAtSec(e.ts),
         envOf(e),
         isBotUa,
         recordIdOf(e.context),

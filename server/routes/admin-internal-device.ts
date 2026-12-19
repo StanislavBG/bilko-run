@@ -44,7 +44,8 @@ function targetVisitorId(req: FastifyRequest, reply: FastifyReply): string | nul
       reply.status(400).send({ error: BAD_VISITOR_ID });
       return null;
     }
-    return given.toLowerCase();
+    // Exactly as sent: telemetry stores and traffic-filters match visitor ids case-sensitively.
+    return given;
   }
   const own = cookieVisitorId(req);
   if (!own) reply.status(400).send({ error: NO_VISITOR_COOKIE });
@@ -89,6 +90,7 @@ export function registerAdminInternalDeviceRoutes(app: FastifyInstance): void {
     const visitorId = targetVisitorId(req, reply);
     if (!visitorId) return;
     const body = req.body;
+    const explicit = body !== null && typeof body === 'object' && (body as { visitorId?: unknown }).visitorId != null;
     const label = body !== null && typeof body === 'object' ? (body as { label?: unknown }).label : undefined;
     if (label !== undefined && label !== null && typeof label !== 'string') {
       reply.status(400).send({ error: 'label must be a string.' });
@@ -99,7 +101,7 @@ export function registerAdminInternalDeviceRoutes(app: FastifyInstance): void {
     await dbRun(
       `INSERT INTO internal_devices (visitor_id, label, marked_at_ms) VALUES (?, ?, ?)
        ON CONFLICT(visitor_id) DO UPDATE SET label = COALESCE(?, internal_devices.label)`,
-      visitorId, given ?? userAgentLabel(req.headers['user-agent']), Date.now(), given,
+      visitorId, given ?? (explicit ? 'desktop install' : userAgentLabel(req.headers['user-agent'])), Date.now(), given,
     );
     return await readState(cookieVisitorId(req));
   });

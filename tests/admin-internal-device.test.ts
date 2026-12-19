@@ -16,7 +16,6 @@ vi.mock('@clerk/backend', () => ({
 
 import { initDb, dbAll, dbRun } from '../server/db.js';
 import { registerAdminInternalDeviceRoutes } from '../server/routes/admin-internal-device.js';
-import { mintAdminApiKey } from '../server/services/admin-api-keys.js';
 import { loadOwnerIds } from '../server/traffic-filters.js';
 
 const ADMIN_EMAIL = 'bilkobibitkov2000@gmail.com';
@@ -49,7 +48,6 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await dbRun('DELETE FROM internal_devices');
-  await dbRun('DELETE FROM admin_api_keys');
 });
 
 type Req = { token?: string; cookie?: string; ua?: string; payload?: unknown };
@@ -63,14 +61,14 @@ function headers(o: Req): Record<string, string> {
 }
 
 const vidCookie = (vid: string) => `theme=dark; bilko_sid=${SID}; bilko_vid=${vid}`;
-const get = (o: Req = {}) => app.inject({ method: 'GET', url: URL, headers: headers(o) });
 const post = (o: Req = {}) =>
   app.inject({ method: 'POST', url: URL, headers: headers(o), ...(o.payload === undefined ? {} : { payload: o.payload as object }) });
 const del = (o: Req = {}) =>
   app.inject({ method: 'DELETE', url: URL, headers: headers(o), ...(o.payload === undefined ? {} : { payload: o.payload as object }) });
 
 const ids = async () => (await dbAll<{ visitor_id: string }>('SELECT visitor_id FROM internal_devices ORDER BY visitor_id')).map((r) => r.visitor_id);
-void get; void mintAdminApiKey;
+const labelOf = async (vid: string) =>
+  (await dbAll<{ label: string | null }>('SELECT label FROM internal_devices WHERE visitor_id = ?', vid))[0]?.label;
 
 describe('internal-device body.visitorId', () => {
   it('POST marks an explicit UUID with no cookie, and it reaches the owner filter', async () => {
@@ -81,8 +79,23 @@ describe('internal-device body.visitorId', () => {
     expect((await loadOwnerIds()).cookieIds).toContain(OTHER_VID);
   });
 
-  it('POST marks the explicit id instead of the cookie id', async () => {
-    expect((await post({ token: ADMIN_TOKEN, cookie: vidCookie(VID), payload: { visitorId: OTHER_VID } })).statusCode).toBe(200);
+  it('POST marks the explicit id instead of the cookie id, labelled desktop install not the request UA', async () => {
+    expect((await post({ token: ADMIN_TOKEN, cookie: vidCookie(VID), ua: MAC_CHROME, payload: { visitorId: OTHER_VID } })).statusCode).toBe(200);
+    expect(await ids()).toEqual([OTHER_VID]);
+    expect(await labelOf(OTHER_VID)).toBe('desktop install');
+  });
+
+  it('cookie-path mark without a label uses the request UA label', async () => {
+    expect((await post({ token: ADMIN_TOKEN, cookie: vidCookie(VID), ua: MAC_CHROME })).statusCode).toBe(200);
+    expect(await labelOf(VID)).toBe('Chrome on Mac');
+  });
+
+  it('explicit ids are stored and matched exactly as sent', async () => {
+    const upper = OTHER_VID.toUpperCase();
+    expect((await post({ token: ADMIN_TOKEN, payload: { visitorId: OTHER_VID } })).statusCode).toBe(200);
+    expect((await post({ token: ADMIN_TOKEN, payload: { visitorId: upper } })).statusCode).toBe(200);
+    expect((await ids()).sort()).toEqual([OTHER_VID, upper].sort());
+    expect((await del({ token: ADMIN_TOKEN, payload: { visitorId: upper } })).statusCode).toBe(200);
     expect(await ids()).toEqual([OTHER_VID]);
   });
 

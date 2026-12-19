@@ -120,7 +120,7 @@ function Hero({
       {/* The free hour is a link, never a price. No paywall or checkout on this page. */}
       <p className="smlp-hero__hire">
         {hero.hireLead}{' '}
-        <a href={hero.hireHref} data-track="sm-hero-hire">{hero.hireLink}</a>
+        <a href={hero.hireHref} data-track="sm-hero-free-consultation">{hero.hireLink}</a>
       </p>
       {/* The kit's only price; its checkout lives on the kit page (plain <a href>). */}
       <p className="smlp-hero__kit">

@@ -44,9 +44,9 @@ export const COPY = {
     "body": "Session Manager is a desktop app that bolts onto Claude Code and gives it a proper garage: sessions that don't lose the plot, a scheduler that waits out your token limit for you, and every setting in one friendly window. The app runs on your own laptop.",
     "ctaLead": "Kick the tires first →",
     "sticker": "free!",
-    "hireLead": "Building something with agents?",
-    "hireLink": "Book a free hour with Bilko →",
-    "hireHref": "/book?utm_source=session-manager&utm_medium=product-page"
+    "hireLead": "Want to chat?",
+    "hireLink": "Book a free consultation.",
+    "hireHref": "/book?utm_source=bilko-run&utm_medium=session-manager-page&utm_campaign=free-consultation"
   },
   "ctas": {
     "film": {

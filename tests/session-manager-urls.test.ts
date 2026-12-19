@@ -121,12 +121,18 @@ describe('no stale top-level manual links survive in shipped source', () => {
     expect(COPY.priceTag.downloads.windows.windowsAvailable).toBe(true);
     expect(COPY.priceTag.downloads.windows.href).toBe(`${RELEASES}/download/Session-Manager-win-x64.exe`);
     // The free-hour links go to the host's booking page (a link, never a
-    // checkout), tagged so /api/admin/funnel attributes them to Session Manager.
+    // checkout), tagged so /api/admin/funnel attributes them. The hero's
+    // free-consultation line carries the Portfolio's own campaign tag.
     const book = hrefs.filter(([, h]) => h.startsWith('/book?'));
     expect(book.map(([k]) => k).sort()).toEqual(['COPY.book.askBilko.href', 'COPY.header.freeHourHref', 'COPY.hero.hireHref']);
-    for (const [key, href] of book) {
+    for (const [key, href] of book.filter(([k]) => k !== 'COPY.hero.hireHref')) {
       expect(new URL(href, 'https://bilko.run').searchParams.get('utm_source'), key).toBe('session-manager');
     }
+    const hero = new URL(COPY.hero.hireHref, 'https://bilko.run');
+    expect(hero.pathname).toBe('/book');
+    expect(Object.fromEntries(hero.searchParams)).toEqual({
+      utm_source: 'bilko-run', utm_medium: 'session-manager-page', utm_campaign: 'free-consultation',
+    });
     for (const [key, href] of hrefs.filter(([, h]) => !/^https?:/.test(h) && !h.startsWith('/book?'))) {
       expect(href, key).toMatch(/^\/products\/session-manager\//);
       expect(href.split(/[#?]/)[0], key).not.toMatch(/^\/(manual|my-manual)$/);

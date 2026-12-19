@@ -5,7 +5,7 @@ import { classifyReferrer, parseUa, isBotRequest } from '../services/analytics.j
 import { slugFromPath, visitorHash, stableVisitorId, sessionCookie, markAutomationVisitor, isAutomationVisitor, recordClickForBurst, automationBackfillStmts } from '../page-hits.js';
 import { readSessionIds, isValidId } from '../session-identity.js';
 import { internalFlag } from '../internal-traffic.js';
-import { safeMeta } from './telemetry.js';
+import { safeMeta } from '../services/telemetry-meta.js';
 import { getRegistrySnapshot } from '../registry-runtime.js';
 
 // Event allowlist (must match client-side enum).

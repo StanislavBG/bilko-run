@@ -2,7 +2,8 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import Fastify from 'fastify';
 import { initDb, dbAll, dbRun } from '../server/db.js';
 import { randomUUID } from 'node:crypto';
-import { registerTelemetryRoutes, pruneTelemetry, pruneTelemetryScheduled, safeMeta, recordCreatedAtSec, scrubPII } from '../server/routes/telemetry.js';
+import { registerTelemetryRoutes, pruneTelemetry, pruneTelemetryScheduled, recordCreatedAtSec, scrubPII } from '../server/routes/telemetry.js';
+import { safeMeta } from '../server/services/telemetry-meta.js';
 import { registerAnalyticsRoutes } from '../server/routes/analytics.js';
 
 const app = Fastify({ trustProxy: true, logger: false });

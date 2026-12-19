@@ -4,6 +4,7 @@ import { readSessionIds, isValidId } from '../session-identity.js';
 import { isAutomationVisitor } from '../page-hits.js';
 import { internalFlag } from '../internal-traffic.js';
 import { beaconTag, isBotRequest } from '../services/analytics.js';
+import { safeMeta } from '../services/telemetry-meta.js';
 
 const MAX_BATCH = 50;
 const MAX_FIELD_BYTES = 4_000;
@@ -249,10 +250,6 @@ function eventVersion(e: Record<string, unknown>): string | null {
   return v || null;
 }
 
-/**
- * JSON for a metadata blob, always valid and at most maxBytes chars. Over the cap it
- * keeps only flow/step (strings, 40 chars each) and marks the blob _truncated.
- */
 // Bounded quantifiers (RFC lengths) keep backtracking linear in input size.
 const EMAIL_RE = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}/g;
 // Strings are cut to this length BEFORE the email pattern runs (security boundary).
@@ -279,20 +276,6 @@ export function scrubPII(value: unknown, depth = 0): unknown {
     out[k] = isPIIKey(k) ? '[redacted]' : scrubPII(v, depth + 1);
   }
   return out;
-}
-
-export function safeMeta(val: unknown, maxBytes: number): string {
-  let s: string | undefined;
-  try { s = JSON.stringify(val ?? {}); } catch { s = undefined; }
-  if (typeof s === 'string' && s.length <= maxBytes) return s;
-  const out: { flow?: string; step?: string; _truncated: true } = { _truncated: true };
-  if (val && typeof val === 'object' && !Array.isArray(val)) {
-    const v = val as Record<string, unknown>;
-    if (typeof v.flow === 'string') out.flow = v.flow.slice(0, 40);
-    if (typeof v.step === 'string') out.step = v.step.slice(0, 40);
-  }
-  const t = JSON.stringify(out);
-  return t.length <= maxBytes ? t : '{}';
 }
 
 // --- Client time and record identity -----------------------------------------

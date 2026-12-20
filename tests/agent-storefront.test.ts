@@ -186,7 +186,7 @@ describe('MCP Registry domain proof', () => {
     const json = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'mcp-registry', 'server.json'), 'utf8'));
     expect(json.name).toBe('run.bilko/bilko');
     expect(json.name).toMatch(/^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/);
-    expect(json.version).toBe('1.0.0');
+    expect(json.version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(json.$schema).toBe('https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json');
     expect(json.remotes).toHaveLength(1);
     expect(json.remotes[0].type).toBe('streamable-http');

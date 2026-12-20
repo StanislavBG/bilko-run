@@ -59,7 +59,7 @@ describe('claude-task.ts', () => {
   const spool = () => join(tmp, 'spool.jsonl');
   const spooled = () => (existsSync(spool()) ? readFileSync(spool(), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 
-  function run(claudeArgs: string[], extra: Record<string, string> = {}, own = ['--pipeline', 'blog_publish', '--step', 'draft', '--agent', 'bilko-blog-drafter', '--timeout', '30', '--cwd', tmp]) {
+  function run(claudeArgs: string[], extra: Record<string, string> = {}, own = ['--pipeline', 'blog_publish', '--step', 'draft', '--timeout', '30', '--cwd', tmp]) {
     return new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
       const child = spawn(process.execPath, tsxNodeArgs(SCRIPT, ...own, '--', ...claudeArgs), {
         env: {
@@ -78,7 +78,7 @@ describe('claude-task.ts', () => {
       child.on('close', (status) => done({ status, stdout, stderr }));
     });
   }
-  const ARGS = ['-p', 'write it', '--model', 'claude-sonnet-5', '--dangerously-skip-permissions', '--output-format', 'text'];
+  const ARGS = ['-p', 'write it', '--model', 'claude-sonnet-5', '--effort', 'high', '--dangerously-skip-permissions', '--output-format', 'text'];
 
   it.each([
     ['missing', ['-p', 'x', '--dangerously-skip-permissions']],
@@ -102,7 +102,8 @@ describe('claude-task.ts', () => {
     expect(path).toBe('/admin/tasks');
     expect(auth).toBe('Bearer tok-123');
     expect(body).toMatchObject({
-      agent: 'bilko-blog-drafter',
+      model: 'claude-sonnet-5',
+      effort: 'high',
       missionId: 'blog_publish/draft',
       prompt: 'write it',
       timeoutSec: 30,
@@ -110,6 +111,7 @@ describe('claude-task.ts', () => {
       caller: { pipeline: 'blog_publish', step: 'draft', attempt: 0 },
       runtime: { outputFormat: 'text', skipPermissions: true, cwd: tmp },
     });
+    expect(body).not.toHaveProperty('agent');
     expect(existsSync(join(bin, 'claude-args.txt'))).toBe(false);
   });
 
@@ -138,21 +140,39 @@ describe('claude-task.ts', () => {
     const recs = spooled();
     expect(recs).toHaveLength(1);
     expect(recs[0]).toMatchObject({
-      model: 'claude-sonnet-5', agent: 'bilko-blog-drafter', missionId: 'blog_publish/draft',
+      model: 'claude-sonnet-5', effort: 'high', missionId: 'blog_publish/draft',
       caller: { pipeline: 'blog_publish', step: 'draft' }, status: 'ok', exitCode: 0, prompt: 'write it',
     });
+    expect(recs[0]).not.toHaveProperty('agent');
     expect(recs[0].importId).toMatch(/^bilko-blog_publish-draft-/);
   });
 
   it('SM 404 unknownRoute: direct run + spool; a direct timeout exits 124', async () => {
     await fakeSm(() => ({ status: 404, body: { error: 'not_found', unknownRoute: '/admin/tasks' } }));
-    const r = await run(ARGS, { FAKE_CLAUDE_MODE: 'slow' }, ['--pipeline', 'p', '--step', 's', '--agent', 'a', '--timeout', '1']);
+    const r = await run(ARGS, { FAKE_CLAUDE_MODE: 'slow' }, ['--pipeline', 'p', '--step', 's', '--timeout', '1']);
     expect(r.status).toBe(124);
     expect(spooled()[0]).toMatchObject({ status: 'timeout', exitCode: null });
   });
 
-  it('a plain 404 (unknown_agent) is a refusal, not a bypass', async () => {
-    await fakeSm(() => ({ status: 404, body: { error: 'unknown_agent' } }));
+  it.each([
+    ['inherit'],
+    ['auto'],
+  ])('--effort %s: exit 2, nothing called', async (effort) => {
+    await fakeSm(() => ({ status: 200, body: {} }));
+    const r = await run(['-p', 'x', '--model', 'claude-sonnet-5', '--effort', effort]);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('--effort');
+    expect(requests).toHaveLength(0);
+  });
+
+  it('--agent is no longer an option: exit 2', async () => {
+    const r = await run(ARGS, {}, ['--pipeline', 'p', '--step', 's', '--agent', 'a', '--timeout', '1']);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('--agent');
+  });
+
+  it('a plain 404 (not unknownRoute) is a refusal, not a bypass', async () => {
+    await fakeSm(() => ({ status: 404, body: { error: 'not_found' } }));
     const r = await run(ARGS);
     expect(r.status).toBe(1);
     expect(existsSync(join(bin, 'claude-args.txt'))).toBe(false);

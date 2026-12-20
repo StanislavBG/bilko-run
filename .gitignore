@@ -37,9 +37,6 @@ playwright-report/
 # Runtime artifacts under drafts/ (heartbeat, state, unapproved drafts) stay local.
 .claude/*
 !.claude/skills/
-!.claude/agents/
-.claude/agents/*
-!.claude/agents/bilko-*.md
 .claude/skills/*/drafts/
 # Session Manager's per-project working folder (records, pages, brief, scheduler
 # and chat state): machine-local, never source. It holds chat transcripts that

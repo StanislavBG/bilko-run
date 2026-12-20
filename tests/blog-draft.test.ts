@@ -209,10 +209,12 @@ describe('blog-draft.sh', () => {
     expect(result()).toMatchObject({ status: 'drafted', slug: 'shipped-it', project: 'public-one' });
     expect(tasks).toHaveLength(1);
     expect(tasks[0]).toMatchObject({
-      agent: 'bilko-blog-drafter',
+      model: 'claude-sonnet-5',
+      effort: 'high',
       caller: { pipeline: 'blog_publish', step: 'draft' },
       runtime: { tools: [], maxTurns: 1, outputFormat: 'json', cwd: ROOT },
     });
+    expect(tasks[0]).not.toHaveProperty('agent');
     expect(tasks[0].runtime.skipPermissions).toBeUndefined();
     expect(tasks[0].prompt).toContain('you have NO tools');
     expect(tasks[0].prompt).toContain('"screenshots": [\n        "public-one-home.jpg"');
@@ -227,7 +229,7 @@ describe('blog-draft.sh', () => {
     expect(result().status).toBe('drafted');
     const recs = spooled();
     expect(recs).toHaveLength(1);
-    expect(recs[0]).toMatchObject({ model: 'claude-sonnet-5', caller: { pipeline: 'blog_publish', step: 'draft' }, status: 'ok' });
+    expect(recs[0]).toMatchObject({ model: 'claude-sonnet-5', effort: 'high', caller: { pipeline: 'blog_publish', step: 'draft' }, status: 'ok' });
   });
 
   it('SM refusal: error result.json, no direct run, nothing spooled', async () => {

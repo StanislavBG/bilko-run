@@ -4,13 +4,13 @@
  * so its spend lands in SM's Task ledger (Portfolio RULE-17).
  *
  * Usage:
- *   npx tsx scripts/claude-task.ts --pipeline <p> --step <s> --agent <persona> --timeout <sec> \
+ *   npx tsx scripts/claude-task.ts --pipeline <p> --step <s> --timeout <sec> \
  *     [--cwd <dir>] -- -p <prompt> --model <model> [--effort <e>] [--output-format text|json|stream-json] \
  *     [--dangerously-skip-permissions] [--tools <list>] [--allowedTools <list>] [--max-turns <n>]
  *
  * - No (or an empty) --model after `--`: exit 2 before anything is called.
  * - SM reachable: POST /admin/tasks (discovery file ~/.claude/session-manager/admin-api.json,
- *   override BILKO_SM_ADMIN_API). The persona's model must equal the pinned --model.
+ *   override BILKO_SM_ADMIN_API) with the pinned model and effort; no agent persona.
  * - SM unreachable, or 404 unknownRoute: run claude directly and append an import record to the
  *   spool (data/sm-task-spool.jsonl, override BILKO_SM_TASK_SPOOL). A later SM run flushes it
  *   through POST /admin/tasks/import. Every other SM refusal is an error; it is never bypassed.
@@ -39,7 +39,6 @@ export class UsageError extends Error {}
 export interface TaskArgs {
   pipeline: string;
   step: string;
-  agent: string;
   timeoutSec: number;
   cwd: string;
   claudeArgv: string[];
@@ -61,6 +60,8 @@ const ARITY: Record<string, number> = {
   '--max-turns': 1,
 };
 
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+
 const toolList = (v: string) => v.split(/[,\s]+/).map((t) => t.trim()).filter(Boolean);
 
 export function parseArgs(argv: string[]): TaskArgs {
@@ -71,7 +72,7 @@ export function parseArgs(argv: string[]): TaskArgs {
   const opts: Record<string, string> = {};
   for (let i = 0; i < own.length; i += 2) {
     const k = own[i];
-    if (!['--pipeline', '--step', '--agent', '--timeout', '--cwd'].includes(k)) throw new UsageError(`unknown option ${k}`);
+    if (!['--pipeline', '--step', '--timeout', '--cwd'].includes(k)) throw new UsageError(`unknown option ${k}`);
     if (i + 1 >= own.length) throw new UsageError(`${k} needs a value`);
     opts[k] = own[i + 1];
   }
@@ -112,8 +113,9 @@ export function parseArgs(argv: string[]): TaskArgs {
   }
   // Checked first among the claude flags' meanings: an unpinned call never runs (core rule).
   if (!model || !model.trim()) throw new UsageError('--model is required and must not be empty');
+  if (effort !== undefined && !EFFORTS.includes(effort)) throw new UsageError(`--effort must be one of ${EFFORTS.join('/')}`);
   if (!prompt) throw new UsageError('no prompt: pass -p <prompt>');
-  for (const k of ['--pipeline', '--step', '--agent']) {
+  for (const k of ['--pipeline', '--step']) {
     const v = opts[k];
     if (!v || v.length > LABEL_MAX) throw new UsageError(`${k} must be 1-${LABEL_MAX} chars`);
   }
@@ -125,15 +127,15 @@ export function parseArgs(argv: string[]): TaskArgs {
   if (!existsSync(cwd) || !statSync(cwd).isDirectory()) throw new UsageError(`--cwd ${cwd} is not a directory`);
   runtime.cwd = cwd;
   return {
-    pipeline: opts['--pipeline'], step: opts['--step'], agent: opts['--agent'], timeoutSec, cwd,
+    pipeline: opts['--pipeline'], step: opts['--step'], timeoutSec, cwd,
     claudeArgv, prompt, model, effort, runtime,
   };
 }
 
 export function buildTaskBody(a: TaskArgs): Record<string, unknown> {
-  return {
+  const body: Record<string, unknown> = {
     cwd: REPO_ROOT,
-    agent: a.agent,
+    model: a.model,
     missionId: `${a.pipeline}/${a.step}`.slice(0, LABEL_MAX),
     prompt: a.prompt,
     timeoutSec: a.timeoutSec,
@@ -142,6 +144,8 @@ export function buildTaskBody(a: TaskArgs): Record<string, unknown> {
     caller: { pipeline: a.pipeline, step: a.step, attempt: 0 },
     runtime: a.runtime,
   };
+  if (a.effort) body.effort = a.effort;
+  return body;
 }
 
 // ── SM discovery + HTTP ──────────────────────────────────────────────────────
@@ -316,7 +320,6 @@ async function runDirect(a: TaskArgs, reason: string): Promise<number> {
     const rec: Record<string, unknown> = {
       importId: `bilko-${a.pipeline}-${a.step}`.slice(0, 160) + `-${randomUUID()}`,
       model: a.model,
-      agent: a.agent,
       missionId: `${a.pipeline}/${a.step}`.slice(0, LABEL_MAX),
       caller: { pipeline: a.pipeline, step: a.step, attempt: 0 },
       startedAt: startedAt.toISOString(),
@@ -358,7 +361,7 @@ export async function runTask(a: TaskArgs): Promise<number> {
     return 1;
   }
   if (typeof b.model === 'string' && b.model !== a.model) {
-    process.stderr.write(`[claude-task] warning: persona ${a.agent} ran ${b.model}, not the pinned ${a.model}\n`);
+    process.stderr.write(`[claude-task] warning: the task ran ${b.model}, not the pinned ${a.model}\n`);
   }
   if (stdout) process.stdout.write(stdout.endsWith('\n') ? stdout : stdout + '\n');
   const exitCode = typeof b.exitCode === 'number' ? b.exitCode : null;

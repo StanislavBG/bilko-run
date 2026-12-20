@@ -128,10 +128,11 @@ echo "[blog-draft] slot=$SLOT out=$OUT — one no-tool claude call via Session M
 # No tools: --tools "" and no --dangerously-skip-permissions. stdout is claude's JSON envelope.
 REPLY="$ART/reply.json"
 timeout "$((CLAUDE_TIMEOUT + 720))" npx tsx scripts/claude-task.ts \
-  --pipeline blog_publish --step draft --agent "$BP_CLAUDE_AGENT" \
+  --pipeline blog_publish --step draft \
   --timeout "$CLAUDE_TIMEOUT" --cwd "$REPO_ROOT" -- \
   -p "$PROMPT" \
   --model "$BP_CLAUDE_MODEL" \
+  --effort "$BP_CLAUDE_EFFORT" \
   --tools "" \
   --max-turns 1 \
   --output-format json > "$REPLY" 2> "$ART/claude-stderr.txt"
@@ -188,10 +189,11 @@ if [[ $RC -ne 0 ]]; then
   (( $(printf '%s' "$REWRITE_PROMPT" | wc -c) <= MAX_PROMPT_BYTES )) || fail "rewrite prompt is over $MAX_PROMPT_BYTES bytes"
   REWRITE_REPLY="$ART/rewrite-reply.json"
   timeout "$((CLAUDE_TIMEOUT + 720))" npx tsx scripts/claude-task.ts \
-    --pipeline blog_publish --step draft-rewrite --agent "$BP_CLAUDE_AGENT" \
+    --pipeline blog_publish --step draft-rewrite \
     --timeout "$CLAUDE_TIMEOUT" --cwd "$REPO_ROOT" -- \
     -p "$REWRITE_PROMPT" \
     --model "$BP_CLAUDE_MODEL" \
+    --effort "$BP_CLAUDE_EFFORT" \
     --tools "" \
     --max-turns 1 \
     --output-format json > "$REWRITE_REPLY" 2> "$ART/rewrite-stderr.txt"

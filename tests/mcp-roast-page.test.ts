@@ -118,3 +118,31 @@ describe('roast_page over POST /mcp', () => {
     expect(await getTokenBalance(email)).toBe(2);
   });
 });
+
+describe('roast_page description carries the price', () => {
+  it('lists the price from the pageroast-credit-1 offer and buy links', async () => {
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+    const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
+    const { buildCatalogMcpServer } = await import('../server/routes/project-catalog.js');
+    const { offerById } = await import('../shared/agent-offers.js');
+    const { formatCents } = await import('../shared/bilko-menu.js');
+    const server = buildCatalogMcpServer(undefined, async () => []);
+    const client = new Client({ name: 't', version: '1' });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(a), client.connect(b)]);
+    try {
+      const { tools } = await client.listTools();
+      const d = tools.find(t => t.name === 'roast_page')!.description!;
+      const offer = offerById('pageroast-credit-1')!;
+      expect(d).toContain(`${formatCents(offer.amountCents)} per audit`);
+      expect(d).toContain(offer.buyUrl);
+      expect(d).toContain('https://bilko.run/buy/credits-3');
+      expect(d).toContain('Authorization: Bearer bkk_');
+      expect(d).toMatch(/No key/);
+      expect(d.length).toBeLessThanOrEqual(1024);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+});

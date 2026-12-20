@@ -8,8 +8,22 @@ import { grantFreeTokens, hasTokenAccount } from '../../services/tokens.js';
 import { roastPage } from '../../services/page-roast-engine.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { offerById } from '../../../shared/agent-offers.js';
+import { formatCents, WALLET_TOPUP_CENTS } from '../../../shared/bilko-menu.js';
 
 const BUY_URL = 'https://bilko.run/buy/pageroast-credits-7';
+
+const SINGLE_CREDIT_OFFER = offerById('pageroast-credit-1');
+if (!SINGLE_CREDIT_OFFER) throw new Error('pageroast-credit-1 offer missing from shared/agent-offers.ts');
+const WALLET_OFFER = offerById(`credits-${WALLET_TOPUP_CENTS[0] / 100}`);
+if (!WALLET_OFFER) throw new Error('wallet top-up offer missing from shared/agent-offers.ts');
+
+/** Price-bearing roast_page description, built from the shared offer catalog so it cannot drift from checkout. */
+export const ROAST_PAGE_DESCRIPTION =
+  `Brutally honest conversion audit of a public landing page URL (scores, grade, roast). ` +
+  `Price: ${formatCents(SINGLE_CREDIT_OFFER.amountCents)} per audit, paid as 1 PageRoast credit, or ${formatCents(SINGLE_CREDIT_OFFER.amountCents)} from the Bilko Credits wallet when no PageRoast credit is left. ` +
+  `Needs "Authorization: Bearer bkk_..." (the key owner pays). ` +
+  `No key: the tool returns an error naming the checkout link ${BUY_URL} (7 credits); give your person ${SINGLE_CREDIT_OFFER.buyUrl} (${formatCents(SINGLE_CREDIT_OFFER.amountCents)}) or ${WALLET_OFFER.buyUrl} (${formatCents(WALLET_OFFER.amountCents)} wallet top-up); the checkout success page shows the bkk_ key.`;
 
 function mcpError(text: string) {
   return { isError: true, content: [{ type: 'text' as const, text }] };
@@ -24,8 +38,7 @@ export function registerPageRoastMcpTool(
     'roast_page',
     {
       title: 'Roast a landing page',
-      description:
-        `Brutally honest conversion audit of a public landing page URL (scores, grade, roast). Costs 1 credit from the owner of the API key sent as "Authorization: Bearer bkk_...". Get a key by buying credits at ${BUY_URL}.`,
+      description: ROAST_PAGE_DESCRIPTION,
       inputSchema: { url: z.string().min(1).max(2000) },
       annotations: { readOnlyHint: false, openWorldHint: true },
     },

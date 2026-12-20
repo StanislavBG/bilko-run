@@ -13,7 +13,7 @@ vi.mock('../server/services/menu-orders.js', () => ({
 vi.mock('../server/services/wallet.js', () => ({ getWalletCents: (...a: unknown[]) => getWalletCents(...a) }));
 
 import { buildCatalogMcpServer } from '../server/routes/project-catalog.js';
-import { menuPayload } from '../shared/bilko-menu.js';
+import { menuPayload, MENU_ITEMS, WALLET_TOPUP_CENTS, formatCents } from '../shared/bilko-menu.js';
 
 async function call(
   auth: { email: string | null; ipHash: string; invalidKey?: boolean } | undefined,
@@ -114,5 +114,31 @@ describe('menu MCP tools', () => {
     expect(res.isError).toBe(true);
     expect(res.content[0].text).toContain('Too many');
     expect(placeMenuOrder).toHaveBeenCalledTimes(20);
+  });
+});
+
+describe('paid tool descriptions carry prices', () => {
+  it('order_menu_item and wallet_balance list prices from the shared menu', async () => {
+    const server = buildCatalogMcpServer(undefined, async () => []);
+    const client = new Client({ name: 't', version: '1' });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(a), client.connect(b)]);
+    try {
+      const { tools } = await client.listTools();
+      const order = tools.find(t => t.name === 'order_menu_item')!.description!;
+      const wallet = tools.find(t => t.name === 'wallet_balance')!.description!;
+      for (const item of MENU_ITEMS) expect(order).toContain(`${item.id} ${formatCents(item.priceCents)}`);
+      for (const c of WALLET_TOPUP_CENTS) {
+        expect(wallet).toContain(`${formatCents(c)} at https://bilko.run/buy/credits-${c / 100}`);
+      }
+      for (const d of [order, wallet]) {
+        expect(d).toContain('https://bilko.run/buy/');
+        expect(d).toMatch(/No key/);
+        expect(d.length).toBeLessThanOrEqual(1024);
+      }
+    } finally {
+      await client.close();
+      await server.close();
+    }
   });
 });

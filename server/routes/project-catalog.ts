@@ -9,7 +9,7 @@ import { hashIp } from './tools/_shared.js';
 import { verifyAgentApiKey } from '../services/agent-api-keys.js';
 import { AGENT_OFFERS, formatPrice, type AgentOffer } from '../../shared/agent-offers.js';
 import { availableOffers } from '../services/offer-availability.js';
-import { formatCents } from '../../shared/bilko-menu.js';
+import { formatCents, menuPayload, WALLET_TOPUP_CENTS } from '../../shared/bilko-menu.js';
 import { availableMenuPayload, placeMenuOrder } from '../services/menu-orders.js';
 import { getWalletCents } from '../services/wallet.js';
 import { bookFreeHour, freeHourRateOk, listFreeHourSlots } from '../services/free-hour-booking.js';
@@ -95,6 +95,19 @@ export function buildOffersPayload(offers: readonly AgentOffer[] = AGENT_OFFERS)
 }
 
 const TOPUP_URL = 'https://bilko.run/buy/credits-5';
+const topupLinks = WALLET_TOPUP_CENTS.map(c => `${formatCents(c)} at https://bilko.run/buy/credits-${c / 100}`).join(', ');
+
+/** Price-bearing descriptions for the wallet tools, built from shared/bilko-menu.ts so they cannot drift from checkout. */
+export const WALLET_BALANCE_DESCRIPTION =
+  `Returns the Bilko Credits wallet balance (US dollars) of the API key owner. Needs "Authorization: Bearer bkk_...". ` +
+  `Top-ups: ${topupLinks}; the checkout success page shows the bkk_ key. ` +
+  `No key: the tool returns an error naming the checkout link ${TOPUP_URL}.`;
+
+export const ORDER_MENU_ITEM_DESCRIPTION =
+  `Orders one item from list_menu, paid from the Bilko Credits wallet of the bkk_ key owner ("Authorization: Bearer bkk_..."). ` +
+  `Items: ${menuPayload().items.map(i => `${i.id} ${formatCents(i.priceCents)}`).join(', ')}. ` +
+  `Top up at ${topupLinks}; the checkout success page shows the bkk_ key. ` +
+  `No key: the tool returns an error naming the checkout link ${TOPUP_URL}. intake holds the item's intake fields as strings.`;
 const ORDER_LIMIT = 20;
 const ORDER_WINDOW_MS = 60_000;
 const orderHits = new Map<string, { count: number; resetAt: number }>();
@@ -290,7 +303,7 @@ export function buildCatalogMcpServer(
     'wallet_balance',
     {
       title: 'Bilko Credits wallet balance',
-      description: `Returns the Bilko Credits balance of the API key owner. Needs "Authorization: Bearer bkk_...". Get a key by topping up at ${TOPUP_URL}.`,
+      description: WALLET_BALANCE_DESCRIPTION,
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -305,7 +318,7 @@ export function buildCatalogMcpServer(
     'order_menu_item',
     {
       title: 'Order a menu item with Bilko Credits',
-      description: `Orders one item from list_menu, paid from the wallet of the API key owner ("Authorization: Bearer bkk_..."). Top up at ${TOPUP_URL}. intake holds the item's intake fields as strings.`,
+      description: ORDER_MENU_ITEM_DESCRIPTION,
       inputSchema: { itemId: z.string().min(1).max(64), intake: z.record(z.string(), z.string()) },
       annotations: { readOnlyHint: false, openWorldHint: false },
     },

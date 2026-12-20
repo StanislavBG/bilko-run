@@ -8,7 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildLlmsTxt, MCP_REGISTRY_AUTH, registerAgentStorefrontRoutes } from '../server/routes/agent-storefront.js';
 import { AGENT_OFFERS, formatPrice } from '../shared/agent-offers.js';
-import { formatCents, MENU_ITEMS } from '../shared/bilko-menu.js';
+import { formatCents, MENU_ITEMS, WALLET_TOPUP_CENTS } from '../shared/bilko-menu.js';
 import { buildCatalog, catalogProjectsOf } from '../src/data/projectCatalog.js';
 import type { RegistryProject } from '../mcp-host-server/src/contract/registry.js';
 import { initDb } from '../server/db.js';
@@ -33,6 +33,17 @@ describe('GET /llms.txt', () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toBe('text/plain; charset=utf-8');
     expect(res.headers['cache-control']).toBe('public, max-age=300');
+  });
+
+  it('links a Bilko Credits top-up for every WALLET_TOPUP_CENTS entry in the MCP and Menu lines', async () => {
+    const lines = (await fetchTxt()).body.split('\n');
+    const mcp = lines.find(l => l.startsWith('- [MCP endpoint]'))!;
+    const menu = lines.find(l => l.startsWith('- [Menu]'))!;
+    for (const cents of WALLET_TOPUP_CENTS) {
+      const link = `https://bilko.run/buy/credits-${cents / 100}`;
+      expect(mcp).toContain(link);
+      expect(menu).toContain(link);
+    }
   });
 
   it('starts with the H1 and lists every offer, project and endpoint', async () => {

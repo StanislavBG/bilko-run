@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { buildCatalogFrom, type CatalogProject } from '../../src/data/projectCatalog.js';
 import { AGENT_OFFERS, formatPrice, type AgentOffer } from '../../shared/agent-offers.js';
-import { formatCents, MENU_ITEMS } from '../../shared/bilko-menu.js';
+import { formatCents, MENU_ITEMS, WALLET_TOPUP_CENTS } from '../../shared/bilko-menu.js';
 import { availableOffers } from '../services/offer-availability.js';
 import { catalogProjects, type ListOffers } from './project-catalog.js';
 
@@ -40,12 +40,16 @@ export const MCP_TOOLS = [
   'roast_page',
 ] as const;
 
+/** Bilko Credits top-up links, derived from the shared wallet amounts. */
+const TOPUP_URLS = WALLET_TOPUP_CENTS.map(c => `${SITE}/buy/credits-${c / 100}`);
+
 /** Paid MCP tools with prices from the shared offer/menu data (never literals). */
 function paidMcpToolsLine(): string {
   const roast = AGENT_OFFERS.find(o => o.id === 'pageroast-credit-1');
-  const roastPrice = roast ? `${formatCents(roast.amountCents)} per audit` : 'one PageRoast credit per audit';
+  if (!roast) throw new Error('pageroast-credit-1 offer missing from shared/agent-offers.ts');
+  const roastPrice = `${formatCents(roast.amountCents)} per audit`;
   const items = MENU_ITEMS.map(i => `${i.id} ${formatCents(i.priceCents)}`).join(', ');
-  return ` Paid tools: roast_page costs ${roastPrice} (paid with a PageRoast credit or Bilko Credits); order_menu_item sells each menu item at its price (${items}), paid with Bilko Credits. Pay with a bkk_ key: buy credits at ${SITE}/buy/credits-3 (or ${SITE}/buy/credits-5, ${SITE}/buy/credits-10); the success page shows the key.`;
+  return ` Paid tools: roast_page costs ${roastPrice} (paid with a PageRoast credit or Bilko Credits); order_menu_item sells each menu item at its price (${items}), paid with Bilko Credits. Pay with a bkk_ key: buy credits at ${TOPUP_URLS.join(', ')}; the success page shows the key.`;
 }
 
 export function buildLlmsTxt(
@@ -82,7 +86,7 @@ export function buildLlmsTxt(
     '',
     `- [MCP endpoint](${SITE}/mcp): POST ${SITE}/mcp, a streamable HTTP MCP server with tools ${MCP_TOOLS.join(', ')}. list_projects, get_project, list_offers, list_menu, list_free_hour_times and book_free_hour need no key; wallet_balance, order_menu_item and roast_page need a bkk_ key sent as "Authorization: Bearer bkk_...".${paidMcpToolsLine()}`,
     '- [MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers?search=run.bilko/bilko): this MCP server is listed in the official MCP Registry as run.bilko/bilko.',
-    `- [Menu](${SITE}/api/menu): GET ${SITE}/api/menu returns the Bilko Agent Factory Kit priced in credits (the only item credits buy there). Credits also pay for bilko.run tools such as roast_page. Top up at ${SITE}/buy/credits-3, /buy/credits-5 or /buy/credits-10 (the success page shows a bkk_ key), then spend credits on the kit with POST ${SITE}/api/menu/<itemId>/order or the order_menu_item tool. Check the balance with GET ${SITE}/api/wallet.`,
+    `- [Menu](${SITE}/api/menu): GET ${SITE}/api/menu returns the Bilko Agent Factory Kit priced in credits (the only item credits buy there). Credits also pay for bilko.run tools such as roast_page. Top up at ${TOPUP_URLS.join(', ')} (the success page shows a bkk_ key), then spend credits on the kit with POST ${SITE}/api/menu/<itemId>/order or the order_menu_item tool. Check the balance with GET ${SITE}/api/wallet.`,
     `- [Free hour](${SITE}/book): an agent can book a free one-hour conversation with Bilko for a person via the MCP tools list_free_hour_times and book_free_hour (no key needed), or the person can book at ${SITE}/book.`,
     `- [Project catalog](${SITE}/api/projects): GET ${SITE}/api/projects returns every public project as JSON.`,
     `- [Offers](${SITE}/api/offers): GET ${SITE}/api/offers returns every paid offer as JSON, each with a buyUrl to open in a browser to pay via Stripe Checkout. To check a buyUrl without opening a checkout, send HEAD or add ?dryRun=1.`,

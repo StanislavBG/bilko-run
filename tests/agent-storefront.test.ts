@@ -8,6 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildLlmsTxt, MCP_REGISTRY_AUTH, registerAgentStorefrontRoutes } from '../server/routes/agent-storefront.js';
 import { AGENT_OFFERS, formatPrice } from '../shared/agent-offers.js';
+import { formatCents, MENU_ITEMS } from '../shared/bilko-menu.js';
 import { buildCatalog, catalogProjectsOf } from '../src/data/projectCatalog.js';
 import type { RegistryProject } from '../mcp-host-server/src/contract/registry.js';
 import { initDb } from '../server/db.js';
@@ -47,6 +48,16 @@ describe('GET /llms.txt', () => {
     for (const e of ['POST https://bilko.run/mcp', 'GET https://bilko.run/api/projects', 'GET https://bilko.run/api/offers']) {
       expect(body).toContain(e);
     }
+  });
+
+  it('MCP line names the paid tools with prices from shared data', async () => {
+    const body = (await fetchTxt()).body;
+    const line = body.split('\n').find(l => l.startsWith('- [MCP endpoint]'))!;
+    const roast = AGENT_OFFERS.find(o => o.id === 'pageroast-credit-1')!;
+    const kit = MENU_ITEMS.find(i => i.id === 'agent-factory-kit')!;
+    expect(line).toContain(`roast_page costs ${formatCents(roast.amountCents)} per audit`);
+    expect(line).toContain(`agent-factory-kit ${formatCents(kit.priceCents)}`);
+    expect(line).toContain('https://bilko.run/buy/credits-3');
   });
 
   it('names exactly the tools registered on /mcp', async () => {

@@ -261,8 +261,8 @@ describe('includes and preview', () => {
     ]);
     expect(k.defaultPriceId).toBeUndefined();
     expect(k.release).toEqual({
-      version: '1.0.1', filename: 'bilko-agent-factory-kit-1.0.1.zip', bytes: 60144,
-      sha256: '846f731e3c2d4ab906a48bd983ae2ba0356e6f069a759217ad4ca7db11cc31e6',
+      version: '1.0.2', filename: 'bilko-agent-factory-kit-1.0.2.zip', bytes: 71053,
+      sha256: '7b8c970f95ee791827adbcef196c6600380467e164e294ab7fad14c797fac159',
     });
     expect(k.preview).toEqual({
       version: '1.0.0', filename: 'agent-factory-kit-preview-1.0.0.zip', bytes: 3392,

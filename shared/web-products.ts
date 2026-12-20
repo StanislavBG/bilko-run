@@ -77,10 +77,10 @@ export const WEB_PRODUCTS: readonly WebProduct[] = [
     displayPrice: '$9',
     downloadLimit: 20,
     release: {
-      version: '1.0.2',
-      filename: 'bilko-launch-kit-1.0.2.zip',
-      bytes: 32684,
-      sha256: 'a42d69f41be74b8b5cd6cb6532f595a897b937ca5c5178209e433296a30e1c52',
+      version: '1.1.0',
+      filename: 'bilko-launch-kit-1.1.0.zip',
+      bytes: 44210,
+      sha256: '7ff8b4fba08d329cc2263c65af3932d529202a13be675f994936e5189bf66247',
     },
   },
   {
@@ -92,10 +92,10 @@ export const WEB_PRODUCTS: readonly WebProduct[] = [
     displayPrice: '$3',
     downloadLimit: 20,
     release: {
-      version: '1.0.1',
-      filename: 'bilko-agent-factory-kit-1.0.1.zip',
-      bytes: 60144,
-      sha256: '846f731e3c2d4ab906a48bd983ae2ba0356e6f069a759217ad4ca7db11cc31e6',
+      version: '1.0.2',
+      filename: 'bilko-agent-factory-kit-1.0.2.zip',
+      bytes: 71053,
+      sha256: '7b8c970f95ee791827adbcef196c6600380467e164e294ab7fad14c797fac159',
     },
     pageSlug: 'launch-kit/agent-factory-kit',
     preview: {

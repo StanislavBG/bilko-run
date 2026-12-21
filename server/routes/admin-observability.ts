@@ -235,11 +235,13 @@ export function registerObservabilityRoutes(app: FastifyInstance): void {
           GROUP BY date, visitor_hash`,
         '/mcp', from,
       ),
-      dbAll<{ date: string; tool: string | null; client_class: string | null; is_internal: number | null; n: number }>(
-        `SELECT date(created_at) AS date, json_extract(metadata, '$.mcp_tool') AS tool,
+      // The alias must not be `tool`: GROUP BY would bind it to the funnel_events.tool
+      // column (always MCP_TOOL_CALL_TOOL) and fold every tool of a day into one row.
+      dbAll<{ date: string; mcp_tool: string | null; client_class: string | null; is_internal: number | null; n: number }>(
+        `SELECT date(created_at) AS date, json_extract(metadata, '$.mcp_tool') AS mcp_tool,
                 json_extract(metadata, '$.client_class') AS client_class, is_internal, COUNT(*) AS n
            FROM funnel_events WHERE event = ? AND tool = ? AND date(created_at) >= ?
-          GROUP BY date(created_at), tool, client_class, is_internal`,
+          GROUP BY date(created_at), json_extract(metadata, '$.mcp_tool'), json_extract(metadata, '$.client_class'), is_internal`,
         MCP_TOOL_CALL_EVENT, MCP_TOOL_CALL_TOOL, from,
       ),
     ]);
@@ -268,7 +270,7 @@ export function registerObservabilityRoutes(app: FastifyInstance): void {
     for (const r of toolRows) {
       const day = byDate.get(r.date);
       if (!day) continue;
-      const tool = r.tool ?? 'unknown';
+      const tool = r.mcp_tool ?? 'unknown';
       const n = Number(r.n);
       day.toolCalls.push({ tool, clientClass: r.client_class ?? 'unknown', internal: Number(r.is_internal) === 1, count: n });
       toolTotals[tool] = (toolTotals[tool] ?? 0) + n;

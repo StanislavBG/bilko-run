@@ -110,6 +110,21 @@ describe('GET /api/admin/mcp-usage', () => {
     expect(body.totals).toEqual({ mcpRequests: 4, toolCalls: { list_free_hour_times: 3, book_free_hour: 1 } });
   });
 
+  it('keeps different tools of the same day and class apart', async () => {
+    const ts = Date.now() - 1000;
+    await call({ ts, tool: 'roast_page', cls: 'script' });
+    await call({ ts, tool: 'roast_page', cls: 'script' });
+    await call({ ts, tool: 'list_projects', cls: 'script' });
+    await call({ ts, tool: 'wallet_balance', cls: 'script' });
+    const { body } = await get('?days=1');
+    expect(body.daily[0].toolCalls).toEqual([
+      { tool: 'roast_page', clientClass: 'script', internal: false, count: 2 },
+      { tool: 'list_projects', clientClass: 'script', internal: false, count: 1 },
+      { tool: 'wallet_balance', clientClass: 'script', internal: false, count: 1 },
+    ]);
+    expect(body.totals.toolCalls).toEqual({ roast_page: 2, list_projects: 1, wallet_balance: 1 });
+  });
+
   it('clamps days like the traffic route', async () => {
     expect((await get('?days=500')).body.days).toBe(90);
     expect((await get('?days=500')).body.daily).toHaveLength(90);

@@ -43,10 +43,10 @@ async function hit(o: { ts: number; vh: string; ua: string; isAdmin?: number; is
   );
 }
 
-async function call(o: { ts: number; tool: string; cls: string; internal?: number }) {
+async function call(o: { ts: number; tool: string; cls: string; internal?: number; ua?: string }) {
   await dbRun(
     `INSERT INTO funnel_events (event, tool, metadata, path, is_bot, is_internal, created_at) VALUES (?, ?, ?, '/mcp', ?, ?, ?)`,
-    MCP_TOOL_CALL_EVENT, MCP_TOOL_CALL_TOOL, JSON.stringify({ mcp_tool: o.tool, client_class: o.cls, ua: 'x' }),
+    MCP_TOOL_CALL_EVENT, MCP_TOOL_CALL_TOOL, JSON.stringify({ mcp_tool: o.tool, client_class: o.cls, ua: o.ua ?? 'x' }),
     o.cls === 'human' ? 0 : 1, o.internal ?? 0, sqlTs(o.ts),
   );
 }
@@ -125,6 +125,25 @@ describe('GET /api/admin/mcp-usage', () => {
     expect(body.totals.toolCalls).toEqual({ roast_page: 2, list_projects: 1, wallet_balance: 1 });
   });
 
+  it('lists callers per tool and UA, labeling internal rows', async () => {
+    const ts = Date.now() - 1000;
+    const PROBE = 'BotsRated-mcp-probe/0.5';
+    const AGENT = 'claude-code/2.0';
+    await call({ ts, tool: 'roast_page', cls: 'script', ua: PROBE });
+    await call({ ts, tool: 'roast_page', cls: 'script', ua: PROBE });
+    await call({ ts, tool: 'roast_page', cls: 'script', ua: AGENT });
+    await call({ ts, tool: 'list_projects', cls: 'script', ua: PROBE });
+    await call({ ts, tool: 'list_projects', cls: 'human', ua: OWNER_UA, internal: 1 });
+    const { body } = await get('?days=2');
+    expect(body.daily[0].callers).toEqual([
+      { tool: 'roast_page', ua: PROBE, clientClass: 'script', internal: false, count: 2 },
+      { tool: 'list_projects', ua: PROBE, clientClass: 'script', internal: false, count: 1 },
+      { tool: 'list_projects', ua: OWNER_UA, clientClass: 'human', internal: true, count: 1 },
+      { tool: 'roast_page', ua: AGENT, clientClass: 'script', internal: false, count: 1 },
+    ]);
+    expect(body.daily[1].callers).toEqual([]);
+  });
+
   it('clamps days like the traffic route', async () => {
     expect((await get('?days=500')).body.days).toBe(90);
     expect((await get('?days=500')).body.daily).toHaveLength(90);
@@ -136,7 +155,7 @@ describe('GET /api/admin/mcp-usage', () => {
     const { body } = await get();
     expect(body.daily).toHaveLength(7);
     for (const d of body.daily) {
-      expect(d).toMatchObject({ mcpRequests: 0, mcpClients: 0, clients: [], toolCalls: [] });
+      expect(d).toMatchObject({ mcpRequests: 0, mcpClients: 0, clients: [], toolCalls: [], callers: [] });
     }
     expect(body.totals).toEqual({ mcpRequests: 0, toolCalls: {} });
   });

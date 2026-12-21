@@ -227,7 +227,7 @@ export function registerObservabilityRoutes(app: FastifyInstance): void {
     for (let i = 0; i < days; i++) dates.push(dayKey(now - i * 86_400_000));
     const from = dates[dates.length - 1];
 
-    const [hitRows, toolRows] = await Promise.all([
+    const [hitRows, toolRows, callerRows] = await Promise.all([
       dbAll<{ date: string; visitor_hash: string | null; ua: string | null; internal: number; n: number }>(
         `SELECT date, visitor_hash, MAX(COALESCE(ua, '')) AS ua, COUNT(*) AS n,
                 MAX(CASE WHEN COALESCE(is_internal, 0) = 1 OR COALESCE(is_admin, 0) = 1 THEN 1 ELSE 0 END) AS internal
@@ -244,14 +244,25 @@ export function registerObservabilityRoutes(app: FastifyInstance): void {
           GROUP BY date(created_at), json_extract(metadata, '$.mcp_tool'), json_extract(metadata, '$.client_class'), is_internal`,
         MCP_TOOL_CALL_EVENT, MCP_TOOL_CALL_TOOL, from,
       ),
+      // Same alias rule: GROUP BY repeats the json_extract expressions, never a bare name.
+      dbAll<{ date: string; mcp_tool: string | null; caller_ua: string | null; client_class: string | null; is_internal: number | null; n: number }>(
+        `SELECT date(created_at) AS date, json_extract(metadata, '$.mcp_tool') AS mcp_tool,
+                COALESCE(json_extract(metadata, '$.ua'), '') AS caller_ua,
+                json_extract(metadata, '$.client_class') AS client_class, is_internal, COUNT(*) AS n
+           FROM funnel_events WHERE event = ? AND tool = ? AND date(created_at) >= ?
+          GROUP BY date(created_at), json_extract(metadata, '$.mcp_tool'), COALESCE(json_extract(metadata, '$.ua'), ''),
+                   json_extract(metadata, '$.client_class'), is_internal`,
+        MCP_TOOL_CALL_EVENT, MCP_TOOL_CALL_TOOL, from,
+      ),
     ]);
 
     type Day = {
       date: string; mcpRequests: number; mcpClients: number;
       clients: { clientClass: string; internal: boolean; count: number }[];
       toolCalls: { tool: string; clientClass: string; internal: boolean; count: number }[];
+      callers: { tool: string; ua: string; clientClass: string; internal: boolean; count: number }[];
     };
-    const byDate = new Map<string, Day>(dates.map(d => [d, { date: d, mcpRequests: 0, mcpClients: 0, clients: [], toolCalls: [] }]));
+    const byDate = new Map<string, Day>(dates.map(d => [d, { date: d, mcpRequests: 0, mcpClients: 0, clients: [], toolCalls: [], callers: [] }]));
     let totalRequests = 0;
     for (const r of hitRows) {
       const day = byDate.get(r.date);
@@ -275,7 +286,16 @@ export function registerObservabilityRoutes(app: FastifyInstance): void {
       day.toolCalls.push({ tool, clientClass: r.client_class ?? 'unknown', internal: Number(r.is_internal) === 1, count: n });
       toolTotals[tool] = (toolTotals[tool] ?? 0) + n;
     }
+    for (const r of callerRows) {
+      const day = byDate.get(r.date);
+      if (!day) continue;
+      day.callers.push({
+        tool: r.mcp_tool ?? 'unknown', ua: r.caller_ua ?? '', clientClass: r.client_class ?? 'unknown',
+        internal: Number(r.is_internal) === 1, count: Number(r.n),
+      });
+    }
     for (const day of byDate.values()) {
+      day.callers.sort((a, b) => b.count - a.count || a.tool.localeCompare(b.tool) || a.ua.localeCompare(b.ua));
       day.clients.sort((a, b) => b.count - a.count || a.clientClass.localeCompare(b.clientClass));
       day.toolCalls.sort((a, b) => b.count - a.count || a.tool.localeCompare(b.tool));
     }

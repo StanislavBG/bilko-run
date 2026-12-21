@@ -209,7 +209,8 @@ export function registerReportTools(server) {
         title: 'bilko.run /mcp usage by day',
         description: `Read-only. Calls the bilko.run admin API (GET /api/admin/mcp-usage) ${ADMIN_KEY} and returns its JSON unchanged. ` +
             'Returns days, from, generatedAt, daily (newest first: date, mcpRequests = /mcp requests, mcpClients = distinct visitors, ' +
-            'clients = [{ clientClass, internal, count }], toolCalls = [{ tool, clientClass, internal, count }]) and totals (mcpRequests, toolCalls per tool). ' +
+            'clients = [{ clientClass, internal, count }], toolCalls = [{ tool, clientClass, internal, count }], ' +
+            'callers = [{ tool, ua, clientClass, internal, count }] where ua is the caller\'s self-reported User-Agent, for classifying directory inspectors vs AI agents vs people) and totals (mcpRequests, toolCalls per tool). ' +
             'Nothing is filtered: owner/internal traffic and automation are labeled by internal and clientClass, never dropped.',
         inputSchema: {
             days: z.number().int().min(1).max(90).default(7).describe('Window in days (1-90). Default 7.'),

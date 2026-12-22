@@ -5,7 +5,7 @@
  *
  * Usage:
  *   npx tsx scripts/claude-task.ts --pipeline <p> --step <s> --timeout <sec> \
- *     [--cwd <dir>] -- -p <prompt> --model <model> [--effort <e>] [--output-format text|json|stream-json] \
+ *     [--cwd <dir>] -- -p <prompt> --model <model> --effort <e> [--output-format text|json|stream-json] \
  *     [--dangerously-skip-permissions] [--tools <list>] [--allowedTools <list>] [--max-turns <n>]
  *
  * - No (or an empty) --model after `--`: exit 2 before anything is called.
@@ -44,7 +44,7 @@ export interface TaskArgs {
   claudeArgv: string[];
   prompt: string;
   model: string;
-  effort?: string;
+  effort: string;
   runtime: Record<string, unknown>;
 }
 
@@ -113,7 +113,8 @@ export function parseArgs(argv: string[]): TaskArgs {
   }
   // Checked first among the claude flags' meanings: an unpinned call never runs (core rule).
   if (!model || !model.trim()) throw new UsageError('--model is required and must not be empty');
-  if (effort !== undefined && !EFFORTS.includes(effort)) throw new UsageError(`--effort must be one of ${EFFORTS.join('/')}`);
+  // SM refuses model without effort (400), so require it here instead of failing at SM.
+  if (!effort || !EFFORTS.includes(effort)) throw new UsageError(`--effort is required, one of ${EFFORTS.join('/')}`);
   if (!prompt) throw new UsageError('no prompt: pass -p <prompt>');
   for (const k of ['--pipeline', '--step']) {
     const v = opts[k];
@@ -136,6 +137,7 @@ export function buildTaskBody(a: TaskArgs): Record<string, unknown> {
   const body: Record<string, unknown> = {
     cwd: REPO_ROOT,
     model: a.model,
+    effort: a.effort,
     missionId: `${a.pipeline}/${a.step}`.slice(0, LABEL_MAX),
     prompt: a.prompt,
     timeoutSec: a.timeoutSec,
@@ -144,7 +146,6 @@ export function buildTaskBody(a: TaskArgs): Record<string, unknown> {
     caller: { pipeline: a.pipeline, step: a.step, attempt: 0 },
     runtime: a.runtime,
   };
-  if (a.effort) body.effort = a.effort;
   return body;
 }
 
@@ -320,6 +321,7 @@ async function runDirect(a: TaskArgs, reason: string): Promise<number> {
     const rec: Record<string, unknown> = {
       importId: `bilko-${a.pipeline}-${a.step}`.slice(0, 160) + `-${randomUUID()}`,
       model: a.model,
+      effort: a.effort,
       missionId: `${a.pipeline}/${a.step}`.slice(0, LABEL_MAX),
       caller: { pipeline: a.pipeline, step: a.step, attempt: 0 },
       startedAt: startedAt.toISOString(),
@@ -329,7 +331,6 @@ async function runDirect(a: TaskArgs, reason: string): Promise<number> {
       prompt: cut(a.prompt),
       output: cut(output),
     };
-    if (a.effort) rec.effort = a.effort;
     appendSpool(rec);
   } catch (e) {
     process.stderr.write(`[claude-task] spool append failed: ${(e as Error).message}\n`);

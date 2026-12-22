@@ -8,10 +8,10 @@ Portfolio RULE-17 (script drives, model writes): plain code decides what to proc
 
 ```sh
 npx tsx scripts/claude-task.ts --pipeline <p> --step <s> --timeout <sec> [--cwd <dir>] -- \
-  -p "<prompt>" --model <model> [--effort low|medium|high|xhigh|max] [--tools ""] [--max-turns 1] [--output-format text|json]
+  -p "<prompt>" --model <model> --effort low|medium|high|xhigh|max [--tools ""] [--max-turns 1] [--output-format text|json]
 ```
 
-- No `--model`, or an empty one, or an `--effort` outside `low`/`medium`/`high`/`xhigh`/`max`: exit 2, nothing runs.
+- No `--model`, or an empty one, or no `--effort`, or one outside `low`/`medium`/`high`/`xhigh`/`max`: exit 2, nothing runs.
 - Session Manager reachable: `POST /admin/tasks` with the pinned `model` and `effort` (no agent persona; Session Manager records it as agent `task`), the prompt, cwd, the tool runtime (`skipPermissions`, `tools`, `allowedTools`, `maxTurns`, `outputFormat`) and `caller` `{pipeline, step}`. The task's text result goes to stdout. Exit 0 ok, 124 timeout, any other non-zero is an error.
 - Session Manager unreachable (no `~/.claude/session-manager/admin-api.json`, or no connection), or `404` with `unknownRoute`: claude runs directly and one import record is appended to `data/sm-task-spool.jsonl` (gitignored). The next successful Task flushes it through `POST /admin/tasks/import`.
 - Every other Session Manager refusal (`403 tasks_disabled`, `422 model_unresolved`, `429 usage_held`, …) is an error. It is never bypassed with a direct run.

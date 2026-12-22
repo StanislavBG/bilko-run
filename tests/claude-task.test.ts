@@ -155,11 +155,12 @@ describe('claude-task.ts', () => {
   });
 
   it.each([
-    ['inherit'],
-    ['auto'],
-  ])('--effort %s: exit 2, nothing called', async (effort) => {
+    [['--effort', 'inherit']],
+    [['--effort', 'auto']],
+    [[]],
+  ])('effort %j: exit 2, nothing called', async (effortArgs) => {
     await fakeSm(() => ({ status: 200, body: {} }));
-    const r = await run(['-p', 'x', '--model', 'claude-sonnet-5', '--effort', effort]);
+    const r = await run(['-p', 'x', '--model', 'claude-sonnet-5', ...effortArgs]);
     expect(r.status).toBe(2);
     expect(r.stderr).toContain('--effort');
     expect(requests).toHaveLength(0);
@@ -193,7 +194,7 @@ describe('claude-task.ts', () => {
 
   it('a no-tool JSON call: --tools "" maps to an empty tool list, no skipPermissions', async () => {
     await fakeSm(() => ({ status: 200, body: { taskId: 't2', status: 'ok', exitCode: 0, stdout: '{"type":"result","result":"{}"}' } }));
-    const r = await run(['-p', 'write it', '--model', 'claude-sonnet-5', '--tools', '', '--max-turns', '1', '--output-format', 'json']);
+    const r = await run(['-p', 'write it', '--model', 'claude-sonnet-5', '--effort', 'high', '--tools', '', '--max-turns', '1', '--output-format', 'json']);
     expect(r.status).toBe(0);
     const task = requests.find((q) => q.path === '/admin/tasks');
     expect(task?.body.runtime).toMatchObject({ tools: [], maxTurns: 1, outputFormat: 'json' });

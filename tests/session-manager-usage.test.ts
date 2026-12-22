@@ -261,6 +261,28 @@ describe('GET /api/admin/session-manager/usage', () => {
     expect(v81).toEqual({ version: '0.81.0', launches: 2, sessions: 1 });
   });
 
+  it('counts installsSeen only from desktop-app events, not product-page visits', async () => {
+    asAdmin();
+    const ins = (event: string, visitor: string, version: string | null) => dbRun(
+      `INSERT INTO funnel_events (event, tool, metadata, visitor_id, version, path)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      event, APP, version ? JSON.stringify({ appVersion: version }) : null, visitor, version,
+      version ? null : '/products/session-manager',
+    );
+    await ins('app.launch', 'i1', '0.81.0');
+    await ins('scheduler.job.finish', 'i2', '0.81.0');
+    // Website rows: same tool, no version, no env — rowFilter keeps them.
+    await ins('page_view', 'web1', null);
+    await ins('page_view', 'web2', null);
+    await ins('page_view', 'i1', null);
+
+    const { usage } = (await get()).json();
+    expect(usage.daily).toHaveLength(1);
+    expect(usage.daily[0]).toMatchObject({
+      launches: 1, sessions: 0, epics: 0, installsSeen: 2,
+    });
+  });
+
   it('reads the version column but falls back to the metadata blob for legacy rows', async () => {
     asAdmin();
     // Row written before funnel_events.version existed: version column is NULL.

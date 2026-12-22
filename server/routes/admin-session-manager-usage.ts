@@ -14,6 +14,11 @@ const EV_LAUNCH = 'app.launch';
 const EV_SESSION = 'session.open';
 const EV_EPIC = 'epic.create';
 const EV_JOB_FINISH = 'scheduler.job.finish';
+// Events only the desktop app sends. The website also writes funnel_events rows
+// with tool='session-manager' (product-page views), so "installs seen" counts
+// only visitors that sent one of these.
+const DESKTOP_EVENTS = [EV_LAUNCH, EV_SESSION, EV_EPIC, EV_JOB_FINISH];
+const DESKTOP_EVENTS_IN = `(${DESKTOP_EVENTS.map(() => '?').join(', ')})`;
 // session.open props.surface: a fresh PTY spawn or a Chat turn that starts a CLI session.
 const SESSION_SURFACES = ['terminal', 'chat'];
 const STATUS_LIMIT = 20;
@@ -282,13 +287,13 @@ export function registerSessionManagerUsageRoutes(app: FastifyInstance): void {
                 SUM(CASE WHEN event = ? THEN 1 ELSE 0 END) AS launches,
                 SUM(CASE WHEN event = ? THEN 1 ELSE 0 END) AS sessions,
                 SUM(CASE WHEN event = ? THEN 1 ELSE 0 END) AS epics,
-                COUNT(DISTINCT visitor_id) AS installsSeen
+                COUNT(DISTINCT CASE WHEN event IN ${DESKTOP_EVENTS_IN} THEN visitor_id END) AS installsSeen
          FROM funnel_events
          WHERE tool = ? AND created_at > ? AND ${evtF.sql}
          GROUP BY date
          ORDER BY date DESC
          LIMIT ?`,
-        EV_LAUNCH, EV_SESSION, EV_EPIC, APP, sinceIso, ...evtF.args, days,
+        EV_LAUNCH, EV_SESSION, EV_EPIC, ...DESKTOP_EVENTS, APP, sinceIso, ...evtF.args, days,
       ), []),
 
       safeQuery(() => dbAll<{ version: string | null; launches: number; sessions: number }>(

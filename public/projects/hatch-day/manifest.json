@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
   "slug": "hatch-day",
-  "version": "1.1.0",
-  "builtAt": "2026-12-24T09:32:56.365Z",
-  "gitSha": "05d1769",
-  "gitBranch": "sm-job/117-publish-cookie-note",
+  "version": "1.2.0",
+  "builtAt": "2026-12-24T15:15:33.839Z",
+  "gitSha": "809c594",
+  "gitBranch": "sm-job/125-publish-bird-pages",
   "hostKit": {
     "version": "0.0.0"
   },
@@ -14,7 +14,7 @@
   },
   "health": {},
   "bundle": {
-    "sizeBytesGz": 139934,
-    "fileCount": 11
+    "sizeBytesGz": 160644,
+    "fileCount": 22
   }
 }

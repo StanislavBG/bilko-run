@@ -92,6 +92,18 @@ describe('extra project sub-pages', () => {
     expect(xml).toContain(CALCULATOR);
   });
 
+  it('lists the planner page and all ten bird pages, but not the planner thanks page', () => {
+    const xml = build({ projects: [hatch()] });
+    const birds = [
+      'chicken', 'duck', 'muscovy-duck', 'coturnix-quail', 'bobwhite-quail',
+      'goose', 'turkey', 'guinea-fowl', 'pheasant', 'peafowl',
+    ];
+    for (const page of ['hatch-planner', ...birds.map(b => `${b}-egg-hatch-time`)]) {
+      expect(xml).toContain(`<loc>https://bilko.run/projects/hatch-day/${page}/</loc>`);
+    }
+    expect(xml).not.toContain('thanks');
+  });
+
   it.each<[string, Partial<SitemapInput>]>([
     ['the sub-page is not published', { projects: [hatch()], isPublished: (_slug, subPath) => subPath === undefined }],
     ['the project is not in the registry', { projects: [stat('academy')] }],

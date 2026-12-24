@@ -17,7 +17,20 @@ const MEMO_TTL_MS = 10 * 60 * 1000;
 const SLUG_RE = /^[a-z0-9-]+$/;
 
 /** Published sub-pages to list besides project roots. Shown even when the project itself is not public. */
-const EXTRA_PAGES: readonly { slug: string; subPath: string }[] = [{ slug: 'hatch-day', subPath: 'calculator' }];
+const EXTRA_PAGES: readonly { slug: string; subPath: string }[] = [
+  'calculator',
+  'hatch-planner',
+  'chicken-egg-hatch-time',
+  'duck-egg-hatch-time',
+  'muscovy-duck-egg-hatch-time',
+  'coturnix-quail-egg-hatch-time',
+  'bobwhite-quail-egg-hatch-time',
+  'goose-egg-hatch-time',
+  'turkey-egg-hatch-time',
+  'guinea-fowl-egg-hatch-time',
+  'pheasant-egg-hatch-time',
+  'peafowl-egg-hatch-time',
+].map(subPath => ({ slug: 'hatch-day', subPath }));
 
 export interface SitemapInput {
   projects: readonly Project[];

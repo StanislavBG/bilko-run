@@ -32,6 +32,13 @@ show don't tell, keep a consistent cadence, write honestly not salesy.
 
 > **Subject rule:** only a public `/projects` project (`public: true` in `src/data/standalone-projects.json`) can be a post's subject, in every mode. Run `pnpm tsx scripts/blog-subjects.ts candidates --root .` to list them and `check --post <post.md>` to verify; the post's frontmatter needs `project: <slug>`. Details in `rotation.md`.
 
+## Contents
+
+- [The pipeline](#the-pipeline)
+- [Mode decision (after phase 1, before phase 2)](#mode-decision-after-phase-1-before-phase-2)
+- [Final self-check (phase 5 gate — all must be YES before showing the draft)](#final-self-check-phase-5-gate--all-must-be-yes-before-showing-the-draft)
+- [Folder map](#folder-map)
+
 ## The pipeline
 
 Run the phases in this order. Each phase has ONE sub-skill file and a gate you must pass before
@@ -60,9 +67,9 @@ one combined phase 7).
 
 **Phase 5 drafts directory is append-only for drafting.** `drafts/` may already contain `.md`
 files a prior run (human or automated, e.g. `scripts/blog-cadence-watchdog.sh`) wrote and left
-pending phase 6. Never delete, move, or overwrite a pre-existing draft while *drafting*. Seeding does not remove
-drafts either: `drafts/` is gitignored, so it is never part of the seed commit and its files stay
-in place.
+pending phase 6. Never delete, move, or overwrite a pre-existing draft while *drafting*. The autonomous
+watchdog removes a pending draft only after it has seeded it. `drafts/` is gitignored, so it is
+never part of the seed commit.
 If you find drafts you did not author in this run, report them as pre-existing and attribute them
 to their `authored_by` front-matter value before deciding whether this run's gate lets you seed
 them; never present someone else's draft as your own output. A clean `git status` proves nothing
@@ -88,10 +95,10 @@ most-overdue tiled project (see `rotation.md`) and write it up from its live til
 source, exactly as grounded as a normal post (`ground.md`), just without a commit diff driving
 the subject. It still gets a tone, a ledger row, and the full phase-5 self-check below.
 
-## Final self-check (phase 4 gate — all must be YES before showing the draft)
+## Final self-check (phase 5 gate — all must be YES before showing the draft)
 
-- [ ] **Rotation:** ledger permits this project? Not same as previous post; not a second
-      consecutive off-`/projects` project. Ledger row will be written on seed.
+- [ ] **Rotation:** ledger permits this project? Not same as previous post; a public
+      `/projects` project. Ledger row will be written on seed.
 - [ ] **Tone named and held:** one `voice.md` tone, not blended?
 - [ ] `npx tsx scripts/blog-pipeline-check.ts <drafts/slug dir> <post.md>` exits 0? (`dag.md` — artifacts exist, sections evidenced, length within the computed budget, renditions written)
 - [ ] **Leads with user value** (what the reader can now do), not the engineering it took?

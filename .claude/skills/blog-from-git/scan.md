@@ -10,13 +10,11 @@ Two rules that are easy to get wrong and have been:
    conclude the week was "quiet." The real work lives in the siblings. (Memory:
    `feedback_blog_scans_whole_portfolio`.)
 
-**Owners:** everything lives under the GitHub account **`StanislavBG`** (~73 repos). The host repo
+**Owners:** everything lives under the GitHub account **`StanislavBG`** (`gh repo list StanislavBG` prints them). The host repo
 is `StanislavBG/bilko-run`; its only remote is `origin`.
 
 > ⚠️ **Not everything is on GitHub yet.** A repo that is local-only with no remote is invisible to a
-> pure GitHub scan, and a build log is often *about* exactly such a repo (the trading stack —
-> `burrow`, `signal-builder`, `social-signals-trader` — was local-only until 2026-06-04; `burrow`
-> and `sigma-plus` still are as of 2026-07-24). So: GitHub-first, then a local reconciliation pass
+> pure GitHub scan. So: GitHub-first, then a local reconciliation pass
 > (step 5). **Flag any still-unpushed repo to the user** so GitHub can actually be the single
 > source of truth.
 

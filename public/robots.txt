@@ -7,7 +7,7 @@ Allow: /mcp
 Allow: /llms.txt
 Allow: /api/offers
 Allow: /api/projects
-# /buy/<offer> mints a Stripe Checkout session per request; crawlers must not trigger it.
+# /buy/<offer> is a checkout page; crawlers have no business there.
 # Agents acting for a user follow buy links directly.
 Disallow: /buy/
 # Boat Shooter is unpublished for now — its 116 MB of sprites was the bulk of

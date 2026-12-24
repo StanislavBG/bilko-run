@@ -13,7 +13,7 @@ numbers.
 
 ## What is not tracked
 
-`session-manager-operations/prompt-sessions/` is gitignored. It holds Session Manager's
+`session-manager-operations/` is gitignored. It holds Session Manager's
 Epic records, chat transcripts and `exchanges.jsonl`, which can quote the owner's
 identity. The files stay on disk in the main checkout, where Session Manager reads and
 writes them. Do not commit a deletion of those paths: Session Manager lands an Epic with

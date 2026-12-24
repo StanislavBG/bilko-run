@@ -4,9 +4,23 @@ Every project on bilko.run reports into one shared pipeline, so one visitor's tr
 
 Code of record: `server/session-identity.ts`, `server/click-beacon.ts`, `packages/host-kit/src/telemetry.ts`, `server/routes/telemetry.ts`, `server/routes/admin-sessions.ts`, `server/traffic-filters.ts`, `mcp-host-server/src/server.ts`, `mcp-host-server/src/report-tools.ts`, `mcp-host-server/src/errors-report.ts`, `mcp-host-server/src/git-viewer-report.ts`.
 
+## Contents
+
+- [1. What you get for free](#1-what-you-get-for-free)
+- [2. Identity contract](#2-identity-contract)
+- [3. Tagging](#3-tagging)
+- [4. SDK (`host-kit`)](#4-sdk-host-kit)
+- [5. Primary-flow checklist for a new app](#5-primary-flow-checklist-for-a-new-app)
+- [6. PII rules](#6-pii-rules)
+- [7. Verify](#7-verify)
+- [8. Rollout](#8-rollout)
+- [9. Tagging taxonomy](#9-tagging-taxonomy)
+- [10. Public telemetry beacons (endpoints, limits, retention)](#10-public-telemetry-beacons-endpoints-limits-retention)
+- [11. Reading your numbers through the bilko-host MCP](#11-reading-your-numbers-through-the-bilko-host-mcp)
+
 ## 1. What you get for free
 
-Zero code, zero config. The host injects a small beacon script (`BEACON_JS`, `server/click-beacon.ts`) into every HTML document it serves: the SPA shell and every static-path app under `/projects/<slug>/`.
+Zero code, zero config. The host injects a small beacon script (`BEACON_JS`, `server/click-beacon.ts`) into the HTML it serves: the SPA shell and every static-path app under `/projects/<slug>/`. Blog videos and attachments are skipped.
 
 - **Pageviews** on load and on every SPA navigation (`pushState`, `replaceState`, `popstate`) → `POST /api/analytics/pageview`. Routes under `/admin` are skipped.
 - **Clicks** on `a`, `button`, `[role=button]`, `summary`, `input[type=submit|button]` and anything with `data-track` → `POST /api/analytics/click`. Each click records path, tag, element id, label, href (query and hash stripped) and the `data-track` name.
@@ -139,7 +153,7 @@ Unauthenticated POST endpoints on bilko.run that any app (a browser bundle, a CL
 
 `MAX_BATCH` is 50 records; the server body limit is 2 MB (`server/index.ts`); stacks clamp at 16 KB, other strings at their column widths. Session columns are listed in section 2.
 
-- **Event time.** An event's `ts` (epoch ms) becomes `funnel_events.created_at` when it is a number, not in the future and at most 30 days old. Anything else, or no `ts`, is dated by server time. A desktop client that flushes its queue at the next boot still has its events counted on the day they happened.
+- **Event time.** The `ts` (epoch ms) of an event, log or error becomes its `created_at` when it is a number, not in the future and at most 30 days old. Anything else, or no `ts`, is dated by server time. A desktop client that flushes its queue at the next boot still has its events counted on the day they happened.
 - **PII scrub.** Every event, log and error record is scrubbed at ingest (`server/routes/telemetry.ts` `scrubPII`), at any depth: an email inside any string becomes `[email]`, a value under a PII-named key (`email`, `password`, `token`, `apikey`, `api_key`, `ssn`, `cvv`, camelCase included) becomes `[redacted]`, and anything nested deeper than 8 levels becomes `[truncated]`.
 - **Resends.** A `recordId` string (`[A-Za-z0-9._:-]`, up to 80 chars) in an event's `props`, a log's `fields` or an error's `context` is stored as `record_id`. A partial UNIQUE index per app makes the insert skip a record whose id is already stored, so a retried flush or a replayed backlog never adds a second row. A record with no valid id is always inserted.
 
@@ -170,6 +184,7 @@ Pruned opportunistically on the write path (at most every 10 min per process), p
 | `app_logs` | 30 days, capped at 200 000 rows |
 | `app_errors` | 90 days, capped at 100 000 rows |
 | `funnel_events` | 180 days (daily prune; only rows that carry an `env` or `version`) |
+| `page_hits` | 90 days (`server/page-hits.ts`) |
 | `app_installs` | 365 days since `last_seen_at` (daily prune) |
 
 ### No PII
@@ -229,7 +244,8 @@ From your own repo, read your app's numbers with the `bilko-host` MCP report too
 - page views and clicks whose user agent is a crawler, script, AI agent or API client, HeadlessChrome and Playwright included;
 - page views and clicks from a browser that reported `navigator.webdriver`. Headed Playwright and agent browsers keep a normal Chrome user agent, so this flag is their tell. It also re-flags that device's last 24 hours;
 - telemetry events and errors whose request user agent is not a person's browser (the telemetry UA class, flagged at ingest).
-- page views from a visitor (IP + user agent) with 20 or more page loads inside a minute: that visitor is counted as a script from 24 hours before to 24 hours after the burst, hits already written included (`server/page-hits.ts`).
+- page views from a visitor (IP + user agent) with 20 or more page loads inside a minute: that visitor is counted as a script from 24 hours before to 24 hours after the burst, hits already written included (`server/page-hits.ts`);
+- a session that clicks two different targets on one page within 300 ms: no person does that, so its visitor is marked like a secret-file probe (below).
 
 `flows_report` also drops events and errors from any session with a bot-flagged page view. `sessions_report` drops every session with a bot-flagged page view, event or error.
 
@@ -239,7 +255,7 @@ From your own repo, read your app's numbers with the `bilko-host` MCP report too
 
 **Secret-file probes are bots.** A page hit on a probe path (`server/non-page-paths.ts` `isProbePath`: a dotfile segment such as `/.env` or `/.git/HEAD` except `/.well-known`, a scanner extension such as `.php`, `.bak` or `.sql`, or a config filename such as `config.json`) is recorded as class `script`, whatever its user agent (`server/page-hits.ts`). Its IP+user-agent visitor is marked too: every hit from that visitor from 24 hours before to 24 hours after its first probe becomes a bot hit, including hits already written.
 
-**Not caught:** automation that shows a normal browser user agent without `navigator.webdriver`, never probes a secret file, loads fewer than 20 pages a minute, and runs on a device never signed in as admin or marked, still counts as a visitor unless it sends the [internal traffic marker](host-contract.md#internal-traffic-marker). If it never runs the beacon and never keeps the `bilko_vid` cookie, it is counted in `visitors.human` but lands in `visitors.unverified`, not `visitors.confirmed` (below).
+**Not caught:** automation that shows a normal browser user agent without `navigator.webdriver`, never probes a secret file, loads fewer than 20 pages a minute, never clicks two targets at once, and runs on a device never signed in as admin or marked, still counts as a visitor unless it sends the [internal traffic marker](host-contract.md#internal-traffic-marker). If it never runs the beacon and never keeps the `bilko_vid` cookie, it is counted in `visitors.human` but lands in `visitors.unverified`, not `visitors.confirmed` (below).
 
 `flows_report`, `sessions_report` and `traffic_report` return the host's `filters` echo (`{ mine, bots }`, plus `env` from `flows_report` and `mineHits` from `traffic_report`), so you can see what was applied.
 
@@ -253,10 +269,10 @@ From your own repo, read your app's numbers with the `bilko-host` MCP report too
 | `ai_user_agent` | An AI assistant fetching on behalf of a user (ChatGPT-User, Claude-User, Perplexity-User, ...) |
 | `ai_crawler` | AI training/indexing crawlers (GPTBot, ClaudeBot, CCBot, ...) |
 | `search_crawler` | Search engines and link unfurlers (Googlebot, Bingbot, Slackbot, ...); also hits from known link-fetcher IP ranges (Brandwatch, 185.25.35.0/25) that send a browser UA |
-| `script` | Empty user agent, curl/wget/HTTP libraries, headless browsers, generic bot/spider/crawler |
+| `script` | Empty user agent, any user agent that does not start with `Mozilla/`, curl/wget/HTTP libraries, headless browsers, generic bot/spider/crawler |
 | `human` | Everything else (undeclared bots with browser UAs land here) |
 
-They show up in the admin traffic panel (`/admin`, backed by `GET /api/admin/traffic`) and in `traffic_report` (`byClass`, `topPagesByClass`). Hits to `/mcp`, `/llms.txt`, `/api/offers` and `/buy/*` are recorded as page hits so agent interest is measurable.
+They show up in the admin traffic panel (`/admin/observability`, backed by `GET /api/admin/traffic`) and in `traffic_report` (`byClass`, `topPagesByClass`). Hits to `/mcp`, `/llms.txt`, `/api/offers` and `/buy/*` are recorded as page hits so agent interest is measurable.
 
 ### UTM revenue funnel
 

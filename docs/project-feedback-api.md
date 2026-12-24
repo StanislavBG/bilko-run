@@ -8,6 +8,16 @@ route win.
 Storage: table `project_feedback`, plus `project_feedback_images` for screenshots 2–5
 (Turso; local SQLite in dev). Screenshot 1 stays in `project_feedback.image_data`.
 
+## Contents
+
+- [Owner credentials](#owner-credentials)
+- [`POST /api/projects/:slug/feedback` — public](#post-apiprojectsslugfeedback--public)
+- [`GET /api/projects/:slug/feedback` — owner bearer](#get-apiprojectsslugfeedback--owner-bearer)
+- [`POST /api/projects/:slug/feedback/:id/moderate` — owner bearer](#post-apiprojectsslugfeedbackidmoderate--owner-bearer)
+- [`POST /api/projects/:slug/feedback/:id/status` — owner bearer](#post-apiprojectsslugfeedbackidstatus--owner-bearer)
+- [`POST /api/projects/:slug/feedback/status-lookup` — public](#post-apiprojectsslugfeedbackstatus-lookup--public)
+- [Measuring what this costs](#measuring-what-this-costs)
+
 ## Owner credentials
 
 `GET`, `moderate` and `status` take either bearer. Use the narrower one unless the

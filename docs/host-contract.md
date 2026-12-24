@@ -34,15 +34,15 @@ This document defines the contract: what the host provides, what an app must imp
 
 ## The three host kinds
 
-Every app declares one host kind in `src/data/projectsRegistry.ts` (react-route) or `src/data/standalone-projects.json` (static-path / external-url):
+Every app declares one host kind in its registry entry. The registry lives in Bilko-DB; read it with the `bilko-host` tool `list_projects`:
 
 | Kind | When to use | Path | Coupling |
 |---|---|---|---|
-| `react-route` | App must live in this bundle (today only Session Manager) | `/products/<slug>` | Tight — same Vite build, same Fastify server |
+| `react-route` | App must live in this bundle (Session Manager is the only one) | `/products/<slug>` | Tight — same Vite build, same Fastify server |
 | `static-path` | App is built in its own repo (often its own Claude session) and just needs a URL on bilko.run | `/projects/<slug>/` | Loose — host serves prebuilt static assets, no shared runtime |
 | `external-url` | App lives on another domain or subdomain | `https://<host>/...` | None — host only links to it |
 
-Default to `static-path` for new apps — including ones that need a signed-in user (see "Calling authenticated host APIs from a `static-path` app" below). `react-route` is rare: today only Session Manager (`/products/session-manager`) uses it; its host side is in ~/Projects/Bilko/docs/host-internals.md#react-route-apps.
+Default to `static-path` for new apps — including ones that need a signed-in user (see "Calling authenticated host APIs from a `static-path` app" below). `react-route` is rare: only Session Manager (`/products/session-manager`) uses it; its host side is in ~/Projects/Bilko/docs/host-internals.md#react-route-apps.
 
 An `external-url` app loses shared Clerk auth and the injected analytics beacon, because the host never serves its pages.
 
@@ -62,7 +62,7 @@ React-route apps also get in-process Clerk, credits, Stripe, rate limiting, Gemi
 
 ### To `static-path` and `external-url` apps additionally
 
-- **Shared UI and SDK: `host-kit`** (`packages/host-kit/`), the unscoped npm package, current release 0.12.0: `"host-kit": "^0.12.0"`, or `"host-kit": "file:../Bilko/packages/host-kit"` for a local sibling. It carries the auth API (`initAuth`, `useAuth`, `openSignIn`, `signOut`, `getAuthToken`, `authFetch`), Bearer-authenticated games hooks, `trackFlow`, the `env` tag on every telemetry record, and the Bilko-DB client (`bilkoDb`, `useDoc`, `bilkoTeam`, `BilkoDbError`). The scoped `@bilkobibitkov/host-kit` is not published; do not use it.
+- **Shared UI and SDK: `host-kit`** (`packages/host-kit/`), the unscoped npm package: `pnpm add host-kit@latest` (a `^0.x` range stays on that minor, so re-run it to move up), or `"host-kit": "file:../Bilko/packages/host-kit"` for a local sibling. It carries the auth API (`initAuth`, `useAuth`, `openSignIn`, `signOut`, `getAuthToken`, `authFetch`), Bearer-authenticated games hooks, `trackFlow`, the `env` tag on every telemetry record, and the Bilko-DB client (`bilkoDb`, `useDoc`, `bilkoTeam`, `BilkoDbError`). The scoped `@bilkobibitkov/host-kit` is not published; do not use it.
 - **Bilko-DB is your app's database.** Keep each signed-in user's JSON, text and images, and the data your app's team shares, in [Bilko-DB](#bilko-db). Do not add a database of your own.
 - **No shared runtime.** Bring your own runtime and your own UI. The host serves the bytes. It does not inject the Clerk SDK, the component kit, or any providers into your page. If your app needs server logic, run your own server; bilko.run forwards `/projects/<slug>/api/*` to it (see "App backends (forwarding)" below). That server keeps its data in Bilko-DB, including data shared between users in [team documents](#team-documents), and adds no database of its own; ask the Bilko project for storage Bilko-DB does not offer yet.
 - **CSP stays report-only under `/projects/`.** The host enforces its policy on host pages only (switch: ~/Projects/Bilko/docs/deployment.md#env-vars). Static-path apps keep the report-only policy because engines need things the host policy does not grant (Godot's `JavaScriptBridge.eval` needs `'unsafe-eval'`). They also get `blob:` in `img-src`. Enforcing it under `/projects/` needs a per-project policy declared in the registry first (`server/security-headers.ts`). The host stamps its per-request nonce onto every `<script>`, `<style>`, `<link rel="preload" as="script">` and `<link rel="modulepreload">` in your HTML, so your build's own tags need no nonce. A `<script src>` your own code adds at runtime is allowed through `'strict-dynamic'`. An inline `<script>` or `<style>` your code adds needs the nonce from `<meta name="csp-nonce">`.
@@ -82,7 +82,7 @@ A `static-path` app is same-origin with `/api`, so it *can* call authenticated h
 
 ### Every app
 
-A registry entry — a `static-path`/`external-url` entry in `src/data/standalone-projects.json` (validated by `mcp-host-server/src/contract/registry.ts`; see "Registry rules" below), or a `react-route` entry in `src/data/projectsRegistry.ts`. Sibling repos add theirs via the `bilko-host` MCP (~/Projects/Bilko/mcp-host-server/README.md) — never by hand-editing this repo.
+A registry entry in Bilko-DB, validated by `mcp-host-server/src/contract/registry.ts` (see "Registry rules" below). Sibling repos add theirs via the `bilko-host` MCP (~/Projects/Bilko/mcp-host-server/README.md) — never by hand-editing this repo.
 
 ```json
 {
@@ -265,7 +265,9 @@ If the backend sends no `cache-control`, the host adds `cache-control: no-store`
 
 ## Registry rules
 
-The registry (`src/data/standalone-projects.json`) is validated by `mcp-host-server/src/contract/registry.ts` on every MCP write:
+The registry is the `bilko_db_projects` table in Bilko-DB. The server serves it from memory (`server/registry-runtime.ts`), and a write is live at once. `src/data/standalone-projects.json` is a build-time copy, not the source: never edit it to change an entry. Reads need the read-only admin key and writes need the registry key (setup: ~/Projects/Bilko/mcp-host-server/README.md).
+
+Every write is validated by `mcp-host-server/src/contract/registry.ts`:
 
 - **Slug format:** 2–40 chars of `[a-z0-9-]`, no leading or trailing hyphen.
 - **Status:** one of `live`, `cooking`, `postponed`, `archived`.
@@ -337,9 +339,9 @@ Each project owns the marketing fields in its own `listing`. Fill them in; promo
 
 The ownership check compares a self-asserted `callerRepoPath` / `sourceRepoPath` with `host.localPath`. It guards against one project's session editing another project's slug by mistake. It does not authenticate the caller: a hostile local session can pass any path it likes. A leading `~` in `callerRepoPath` is expanded to the home directory before the absolute-path check.
 
-**Media upload endpoint.** `PUT https://bilko.run/api/listing-media/<slug>/<sha256>.<ext>` has no auth, on purpose. Anyone may call it, but it stores only bytes that the registry already declares: the live registry (Bilko-DB) must set that exact `/projects/<slug>/_media/<sha256>.<ext>` path on one of that slug's `icon`, `shareImage` or `video`. The file name must be the sha256 of the bytes, and the bytes must pass the card media checks for that field. Anything else gets `404 not declared` or `422`. So only someone who can push the registry decides what gets stored, and no deploy secret is needed. Uploads are rate limited to 20 per IP per 10 minutes, and the body is capped at 8 MB.
+**Media upload endpoint.** `PUT https://bilko.run/api/listing-media/<slug>/<sha256>.<ext>` has no auth, on purpose. Anyone may call it, but it stores only bytes that the registry already declares: the live registry (Bilko-DB) must set that exact `/projects/<slug>/_media/<sha256>.<ext>` path on one of that slug's `icon`, `shareImage` or `video`. The file name must be the sha256 of the bytes, and the bytes must pass the card media checks for that field. Anything else gets `404 not declared` or `422`. So only someone who can write the registry decides what gets stored, and no deploy secret is needed. Uploads are rate limited to 20 per IP per 10 minutes, and the body is capped at 8 MB.
 
-The real boundary is where the write tools run. They exist only in the local stdio `bilko-host` MCP on the owner's machine, and they push with the owner's GitHub access to `StanislavBG/bilko-run`. The public `https://bilko.run/mcp` has no publishing or registry tools; its only keyless write tool is `book_free_hour`.
+The real boundary is where the write tools run. They exist only in the local stdio `bilko-host` MCP on the owner's machine. Registry writes need the registry key kept there, and published bytes are pushed with the owner's GitHub access to `StanislavBG/bilko-run`. The public `https://bilko.run/mcp` has no publishing or registry tools; its only keyless write tool is `book_free_hour`.
 
 **Going public.** `register_static_project` / `register_external_project` never set `public`; a new app is admin-only. Listing it on `/projects` and the home page is the Bilko owner's call, made in a Bilko session. Sibling sessions cannot change `public`.
 
@@ -348,7 +350,7 @@ The real boundary is where the write tools run. They exist only in the local std
 bilko.run generates each project's X/Twitter/OpenGraph share card from the registry. The registry tagline *is* the share copy.
 
 - **Image:** served at `https://bilko.run/og/<slug>.png`.
-- **Title:** `displayName ?? name` from the entry in `src/data/standalone-projects.json`.
+- **Title:** `displayName ?? name` from the registry entry.
 - **Description:** the entry's `tagline`.
 - **Injection:** when the host serves `/projects/<slug>/` HTML, it strips every `og:*` / `twitter:*` meta tag, the `<title>`, and the meta description, then injects its own. Hand-written tags in a sibling's `index.html` are overwritten, so don't write them.
 - **Version:** the `og:image` URL carries `?v=<8-hex content hash>` of the card copy plus the icon and share image bytes. When any of them change, the URL changes, so X refetches the image.
@@ -467,7 +469,7 @@ Machine-readable list of exactly the cards an anonymous visitor sees on `/projec
 - **`url`** is the card's real destination, so it follows the card's overrides: `session-manager` links to `https://bilko.run/products/session-manager` (its landing page), and `external-url` entries link to their external URL. `/llms.txt` links each project to this same `url`. It is the page to link, promote and capture; see [URL canonicalization](#url-canonicalization).
 - **Source of truth:** built from `PUBLIC_CARDS` in `src/data/projectsView.ts` (`src/data/projectCatalog.ts`), so the page and the API can't disagree. Change who is public with the registry `public` flag (Bilko-owned). `detail`, `audience` and `talking_points` come from the registry entry's `listing` (`detail`, `audience`, `talkingPoints`), which the project edits itself; see "Project listing — who owns what". Talking points may be posted publicly word for word, so keep each one a plain fact the site already supports.
 - **Marketing fields:** `offering`, `pricing`, `call_to_action` and `avoid_claims` come from the entry's `listing` (`offering`, `pricing`, `callToAction`, `avoidClaims`); see "Marketing meta-categories". They are `''` / `[]` when unset. They are additive under `schema_version` 1. **`avoid_claims` is binding:** consumers like Burrow must never make those claims.
-- **Freshness:** the data is baked in at build time. It changes when a registry change reaches `main` and deploys.
+- **Freshness:** the data is built from the live registry (`catalogProjects` in `server/routes/project-catalog.ts`), so a registry change shows at once, with no deploy.
 - **Versioning:** adding a field does not bump the version. Renaming, removing, or retyping a field, or changing what `url` points at, bumps `schema_version`. Consumers should ignore fields they don't know.
 
 ## Project data snapshot
@@ -499,7 +501,7 @@ Page-specific host content (sub-paths of a `react-route` product, what must not 
 
 1. Decide the host kind. Default `static-path`; a signed-in app still uses `static-path` (see above). `react-route` only if it truly cannot live outside this bundle; its host-side steps are in ~/Projects/Bilko/docs/host-internals.md#react-route-apps.
 2. Build it in its own repo (`vite build` to `dist/`).
-3. Register and publish via the `bilko-host` MCP (~/Projects/Bilko/mcp-host-server/README.md) — see below. The MCP commits and pushes; Render auto-deploys.
+3. Register and publish via the `bilko-host` MCP (~/Projects/Bilko/mcp-host-server/README.md) — see below. Registering is live at once; publishing commits and pushes the bytes, and Render auto-deploys them.
 4. Verify the project shows up on `/`, `/projects`, and in ⌘K.
 
 ## Adding from a sibling-repo Claude session (MCP)
@@ -532,7 +534,7 @@ bilko-host__set_app_backend { slug, callerRepoPath, origin }       # forward /pr
 
 `register_static_project` (and `register_external_project`, which adds a required `https://` `url`) binds the slug to `callerRepoPath` (your repo root) and also takes optional `tags` and `displayName` (a hub-only display name, 1-60 chars). It has no `public` parameter: new apps are admin-only until the Bilko owner lists them. Later card edits go through `update_project_listing` or `bilko.listing.json`; see "Project listing — who owns what". Card media from local files goes through `set_listing_media`; see "Card media upload (set_listing_media)".
 
-The MCP commits and pushes to `origin` automatically, from a dedicated clean checkout kept in sync with `origin/main` (never your own working tree); Render redeploys in about a minute. If the push fails (conflicting concurrent publish, network error), the tool call returns an error instead of silently dropping your publish: retry it.
+Registry writes (register, listing, media, backend) go through the Bilko-DB registry API and are live at once, with no commit. `publish_static_project`, and `unregister_project` with `deleteAssets`, commit and push to `origin` automatically, from a dedicated clean checkout kept in sync with `origin/main` (never your own working tree); Render redeploys in about a minute. If the push fails (conflicting concurrent publish, network error), the tool call returns an error instead of silently dropping your publish: retry it.
 
 ## Removing an app
 
@@ -605,7 +607,7 @@ Defined once, in `mcp-host-server/src/manifest-schema.ts` (Zod), which the `mani
 Use the `host-kit` CLI (`packages/host-kit/bin/cli.js`, bin `bilko-host-kit`) and wire it after your build:
 
 ```json
-"build": "tsc -b && vite build && bilko-host-kit emit-manifest --slug my-app"
+"build": "tsc -b && vite build && bilko-host-kit --slug my-app"
 ```
 
 It reads `package.json` and git, walks `dist/`, computes gzip sizes, and writes `dist/manifest.json` (override the path with `--out`). `golden.path` is set to `/projects/<slug>/`. It needs no extra dependencies.
@@ -642,7 +644,7 @@ Copy the golden spec template named in the gate's error message to `tests/golden
 
 ### `sourceRepoPath` requirement
 
-`sourceRepoPath` is the sibling repo root (e.g. `"/home/bilko/Projects/Stack-Audit"`) and is needed by the `golden` and `audit` gates: it is the top folder the `golden` gate searches for `tests/golden.spec.ts`, and where `audit` runs `pnpm audit`. Pass it on every publish call — without it, both gates fail outright (and both are in the default, non-bypassed set), so in practice a publish cannot clear the gate without it unless you explicitly bypass `golden` and `audit`.
+`sourceRepoPath` is the sibling repo root (e.g. `"/home/bilko/Projects/Stack-Audit"`) and is needed by the `golden` and `audit` gates: it is the top folder the `golden` gate searches for `tests/golden.spec.ts`, and where `audit` runs `pnpm audit`. Pass it on every publish call, even when you bypass `golden` and `audit`: the ownership check compares it with `host.localPath` before any gate runs.
 
 ### Bypassing a gate
 
@@ -914,7 +916,7 @@ The admin endpoint and the Stripe webhook's web-product handling: ~/Projects/Bil
 Live mode holds real buyers only. Owner/agent testing never creates live sessions:
 - **Owner in a browser:** sign in on bilko.run; checkout routes to test mode. Pay with `4242 4242 4242 4242`. Test orders (`cs_test_…`) deliver the zip but are never counted in `/admin`.
 - **Agents/deploy smokes:** `POST /api/web-products/<slug>/checkout?dryRun=1`. Never `POST` without it against prod.
-- **`/buy/<id>` links:** a browser GET opens a **live** session, including the owner's. `/buy` has no owner test mode; an owner-IP session is only flagged (`owner_ip`, `is_admin`). Agents and deploy smokes check these links with `HEAD` or `GET /buy/<id>?dryRun=1`, never a plain GET from a browser or browser automation. Scripts, AI fetchers and headless browsers get the info page, but a client that sends a browser user agent still opens a live session.
+- **`/buy/<id>` links:** a browser GET shows a confirm page and opens no session. Its button (a browser POST) opens a **live** session, including the owner's. `/buy` has no owner test mode; an owner-IP session is only flagged (`owner_ip`, `is_admin`). Agents and deploy smokes check these links with `HEAD` or `GET /buy/<id>?dryRun=1`, and never submit the confirm page's form. Scripts, AI fetchers and headless browsers get the info page.
 - **Full live-path check** (real webhook, real price): a 100%-off promo code on a live session is still the one sanctioned way; expect it in Stripe as a $0 completed session.
 
 ### Playbook (new product)

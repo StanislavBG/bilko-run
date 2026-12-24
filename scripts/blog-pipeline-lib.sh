@@ -131,7 +131,7 @@ Where the brief leaves a field out, follow the skill's default for that step."
   cat <<PROMPT
 You are drafting one bilko.run blog post for Burrow's blog drafter (scripts/blog-draft.sh). There is NO human present and you have NO tools: everything you may use is in this message. The intended publish slot is ${slot}; Burrow owns the slot and the publishing, you only draft. This run started at ${authored_at}.
 
-Write a short product update (the blog-from-git skill's Draft phase): what the reader can now DO with the project, grounded only in the scan input below. Obey the voice rules and blog.config.yaml's truth rules and readability policy, quoted below. Never state a fact the scan input does not support. Use full https:// links.
+Write a short product update (the blog-from-git skill's Draft phase): what the reader can now DO with the project, grounded only in the scan input below. Obey the voice rules and blog.config.yaml's truth rules and readability policy, quoted below. Never state a fact the scan input does not support. Use full https:// links. The quoted files also serve interactive runs: skip any step in them that needs a tool (querying an MCP or database, reading another file, running a script) or writes an artifact (questions, evidence, outline, renditions).
 
 SUBJECT RULE (owner, 2026-11-05; scripts/blog-draft.sh refuses a reply that breaks it): the post is about exactly ONE project from "candidates" below — the projects https://bilko.run/projects shows without admin, minus cooling_off and retired, best first (never covered, then longest since last covered). Spotlight mode takes the FIRST candidate. A post driven by new work may take any candidate with new work in the window. The subject must be one of the scan input's "subjects" (the first candidates); a post about any other candidate is refused. Never write about or link any project outside "public" (admin-only projects such as mindswiffer or sudoku, and untiled ones such as burrow, are never a subject).
 Subjects (scripts/blog-subjects.ts): ${subjects}${brief_note}
@@ -142,7 +142,7 @@ $(cat "$gather")
 Images: you may use 0-3 of the subject's own "screenshots" files, by exact file name. Do not invent file names. The script copies them and places any you do not reference in the body at its end; to place one yourself, write ![alt](/blog-images/<slug>/<file> "caption").
 
 REPLY FORMAT: answer with ONE JSON object and nothing else (no prose, no code fence).
-Drafted: {"status":"drafted","slug":"<lowercase-words-with-dashes>","title":"...","excerpt":"<one sentence>","category":"Product Update","project":"<candidate slug>","body":"<markdown body, no frontmatter>","images":[{"file":"<screenshot file>","alt":"...","caption":"..."}]}
+Drafted: {"status":"drafted","slug":"<lowercase-words-with-dashes>","title":"...","excerpt":"<one sentence>","category":"product","project":"<candidate slug>","body":"<markdown body, no frontmatter>","images":[{"file":"<screenshot file>","alt":"...","caption":"..."}]}
 If no candidate is worth writing about, do not invent a post: {"status":"skipped","reason":"<why>"}
 
 --- voice.md ---

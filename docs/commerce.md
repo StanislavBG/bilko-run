@@ -2,6 +2,21 @@
 
 The one platform-side owner of money on bilko.run: the credit model, the Bilko Credits wallet and menu, the agent storefront, bookable services and the Stripe subscription lifecycle. Sibling apps need only [`docs/host-contract.md`](host-contract.md) (which keeps the downloadable-web-product section and "Stripe live vs test"); everything else about money lives here. Page specifics for `/book` and `/pricing` belong to `docs/site.md`.
 
+## Contents
+
+- [Credit model](#credit-model)
+- [Offers](#offers)
+- [Agent storefront](#agent-storefront)
+- [Bilko Credits wallet and credit-bought products](#bilko-credits-wallet-and-credit-bought-products)
+- [Play currency (Three Winds taels)](#play-currency-three-winds-taels)
+- [MCP tools](#mcp-tools)
+- [Agent keys (`bkk_`)](#agent-keys-bkk_)
+- [Visitor classes and the UTM funnel](#visitor-classes-and-the-utm-funnel)
+- [Bookable services](#bookable-services)
+- [Stripe subscription lifecycle](#stripe-subscription-lifecycle)
+- [Stripe live vs test](#stripe-live-vs-test)
+- [Agent payment rails: decision](#agent-payment-rails-decision)
+
 ## Credit model
 
 - **Free tools** (LocalScore, OutdoorHours) deduct nothing.
@@ -25,7 +40,7 @@ bilko.run treats AI agents as a customer segment: they can discover what is for 
 | Method | Path | Auth | Returns |
 |---|---|---|---|
 | GET | `/llms.txt` | none | Plain-text storefront for LLMs: offers with prices and `/buy` links, public projects, and the agent endpoints below. A public static-path project whose bundle ships its own `llms.txt` (at the bundle root, served as `/projects/<slug>/llms.txt`) is linked under "Project guides". `server/routes/agent-storefront.ts` |
-| GET | `/api/offers` | none | JSON `{ offers: [...], freeHour }`. `freeHour` is `name`, `summary`, `pageUrl` (https://bilko.run/book) and `howToBook`, with no price. Each offer: `id`, `name`, `summary`, `whatYouGet`, `price`, `amount`, `currency`, `billing`, `pageUrl`, `buyUrl`, `howToBuy`. `Cache-Control: public, max-age=300`. |
+| GET | `/api/offers` | none | JSON `{ offers: [...], freeHour }`. `freeHour` is `name`, `summary`, `pageUrl` (https://bilko.run/book) and `howToBook`, with no price. Each offer: `id`, `name`, `summary`, `whatYouGet`, `price`, `amount`, `currency`, `billing`, `pageUrl`, `buyUrl`, `payWith`, `howToBuy`. `Cache-Control: public, max-age=300`. |
 | GET | `/api/projects` | none | The public project catalog (see "Public project catalog" in `docs/host-contract.md`), each project with its `offers` (`id`, `price`, `buyUrl`). |
 | POST | `/mcp` | none for catalog tools; `Authorization: Bearer bkk_...` for `wallet_balance`, `order_menu_item` and `roast_page` | Stateless streamable-HTTP MCP server. See "MCP tools" below. |
 | GET | `/api/wallet` | Clerk session or `bkk_` key | `{ balanceCents, balance }`: the caller's Bilko Credits balance. `private, no-store`. |
@@ -34,7 +49,7 @@ bilko.run treats AI agents as a customer segment: they can discover what is for 
 | GET | `/api/menu` | none | The Bilko credits menu: `topups` and the items credits buy, the Agent Factory Kit and the hatch planner, each listed only while its zip is stored (`id`, `name`, `price`, `priceCents`, `kind`, intake fields). `public, max-age=300`. |
 | POST | `/api/menu/:itemId/order` | Clerk session or `bkk_` key | Body `{ intake }` (strings, validated against the item's intake fields). Spends the item's price from the wallet. 201 `{ order: { id, itemId, status, priceCents }, balanceCents }`. Errors: 400 `invalid_intake`, 402 `insufficient_credits` (with `balanceCents`, `topUpUrl`), 404 `unknown_item`, 409 `{ error: 'unavailable' }` (item not on sale yet), 429. Rate limited per IP. |
 | GET | `/api/menu/orders` | Clerk session or `bkk_` key | The caller's own orders (`id`, `itemId`, `status`, `priceCents`, `createdAt`). |
-| GET, POST | `/buy/:offerId` | none | A browser GET (a `Mozilla/` user agent that `classifyVisitor` calls `human`) returns a 200 confirm page (offer name, price, what you get, seller, Stripe note) with a form that POSTs to the same URL; it opens no session. A browser POST creates a **live** Stripe Checkout session, records the `checkout_start` funnel row (with session and visitor ids) and 302-redirects to it. Every other client, GET or POST, gets a static page with the price and the link, and no session: HEAD, crawlers, AI fetchers (`ChatGPT-User`), HTTP clients (curl, Wget, python-requests, Node `fetch`) and headless browsers. `?dryRun=1` runs the checks a browser POST would (Stripe, price, availability, sold out) and returns that page or the error status. It never opens a session and is not rate limited. A session from an IP with admin page hits is flagged like `POST …/checkout` (`owner_ip` metadata, `is_admin=1` funnel row). Unknown id: 404 listing valid ids. Rate limited (10 sessions/min/IP); 503 when Checkout is unavailable. |
+| GET, POST | `/buy/:offerId` | none | A browser GET (a `Mozilla/` user agent that `classifyVisitor` calls `human`) returns a 200 confirm page (offer name, price, what you get, seller, Stripe note) with a form that POSTs to the same URL; it opens no session. A browser POST creates a **live** Stripe Checkout session, records the `checkout_start` funnel row (with session and visitor ids) and 302-redirects to it. Every other client, GET or POST, gets a static page with the price and the link, and no session: HEAD, crawlers, AI fetchers (`ChatGPT-User`), HTTP clients (curl, Wget, python-requests, Node `fetch`) and headless browsers. `?dryRun=1` runs the checks a browser POST would (Stripe, price, availability, sold out) and returns that page or the error status. It never opens a session and is not rate limited. A session from an IP with admin page hits is flagged like `POST …/checkout` (`owner_ip` metadata, `is_admin=1` funnel row). Unknown id: 404 listing valid ids. Sold out: 409. Rate limited (10 sessions/min/IP); 503 when Checkout is unavailable or the offer is not on sale yet. |
 | POST | `/api/agent-keys` | Clerk session | Mints a `bkk_` key, returned once (`key`, `prefix`, `id`). 409 at 10 active keys. |
 | GET | `/api/agent-keys` | Clerk session | Lists the caller's keys (prefix, label, timestamps; never the secret). |
 | DELETE | `/api/agent-keys/:id` | Clerk session | Revokes one of the caller's keys. |
@@ -75,7 +90,7 @@ Taels are a **separate play currency**, not Bilko Credits. They never touch the 
 | `list_offers` | none | Everything for sale with `buyUrl` (same data as `GET /api/offers`). |
 | `list_menu` | none | The credits menu (same data as `GET /api/menu`). |
 | `list_free_hour_times` | none | Open free-hour start times (`timeZone`, `durationMinutes`, `slots` with `startMs`, `endMs`, ISO start). No inputs. |
-| `book_free_hour(startMs, email, name?, note?)` | none | Books a free hour for a person and emails them an invite. Recorded with `via: 'mcp'`. Shares the per-IP free-hour limit (6 an hour) with the web form. The person cancels with `POST /api/services/human-for-hire/free-hour/cancel` and the `free_…` token. |
+| `book_free_hour(startMs, email, name?, note?)` | none | Books a free hour for a person. The invite is mailed as described under "Booking mail" above. Recorded with `via: 'mcp'`. Shares the per-IP free-hour limit (6 an hour) with the web form. The person cancels with `POST /api/services/human-for-hire/free-hour/cancel` and the `free_…` token. |
 | `wallet_balance` | `bkk_` | The key owner's balance. |
 | `order_menu_item(itemId, intake)` | `bkk_` | Orders a listed menu item (the Agent Factory Kit or the hatch planner) from the key owner's wallet. 20 orders a minute per account. Errors name the cause (`insufficient_credits`, `unavailable`, `invalid_intake`, `unknown_item`). |
 | `roast_page(url)` | `bkk_` | Paid page roast, 1 credit. |
@@ -105,6 +120,7 @@ A web product with `kind: 'service'` sells a booking instead of a zip: no `relea
 | `pageSlug` | landing page path when it differs from `slug`: one slug, or `<project>/<page>` for a page nested in another bundle (e.g. `launch-kit/agent-factory-kit`); defaults to `slug` |
 | `foundingCouponEnvVar` / `foundingDisplayPrice` | `STRIPE_COUPON_WP_*` env var holding the founding-price coupon id, and the price shown for it |
 | `maxOrders` | cap on live orders, integer 1–100 |
+| `maxQuantity` | most units one purchase may buy (`bilko-hour`: 40 hours) |
 | `sessionsPerMonth` | bookable sessions included per purchase (per month when billed monthly) |
 
 **Checkout** (`POST /api/web-products/:slug/checkout`) differs from downloads as follows:
@@ -150,10 +166,10 @@ Every booking `.ics` (the booking and reschedule responses, `booking.ics`, the m
 
 ## Stripe live vs test
 
-The decision and the rules are kept in [`docs/host-contract.md`](host-contract.md) → "Stripe live vs test" (a sibling cites that heading). In short: live mode holds real buyers only; the owner's signed-in browser checks out in test mode; agents and deploy smokes use `?dryRun=1` or `HEAD`; `/buy/<id>` from a browser opens a live session, so never click it in captures.
+The decision and the rules are kept in [`docs/host-contract.md`](host-contract.md) → "Stripe live vs test" (a sibling cites that heading).
 
-Rules that hold:
-- Owner checkouts run in test mode, smokes use `?dryRun=1`, `getStripe()` refuses an `sk_live_` key outside production, and Checkout recovery is on.
+Also true here:
+- `getStripe()` refuses an `sk_live_` key outside production. Checkout recovery is on.
 - The coffee Payment Link (`/coffee`) sessions carry no `checkout_start` row, email or IP, so the funnel cannot attribute them to a visitor.
 - The Stripe catalog (which products and prices exist in live Stripe) is owned by the `~/Self` repo; verify it there, not here.
 
@@ -164,6 +180,6 @@ No new payment rail is worth multi-day work until real agent traffic is stuck at
 - **Shipped and kept:** prepaid credits plus a `bkk_` key (above). One human purchase, then hands-free calls. Prepaid bundles pay Stripe's fixed 30¢ fee once instead of per call.
 - **`/buy` 302 over Payment Links:** `/buy` can mint a `bkk_` key and attach the purchase to the buyer's email; a plain Payment Link cannot. Both still need a human on Stripe's page.
 - **Not now, with triggers:** Stripe Agentic Commerce / Shared Payment Tokens and ChatGPT Instant Checkout (4-8 days; trigger: OpenAI opens merchant onboarding beyond approved partners and allows digital goods); HTTP 402 pay-per-call, card-only (MPP; 3-5 days; trigger: at least 10 agent hits a month that stop at checkout, or card machine payments reach general availability; crypto settlement is out of scope); Stripe Directory listing (0.25 day; trigger: a machine-payments endpoint exists).
-- **Next step if revisited:** make agent buying observable: count `/buy` hits, purchases and `bkk_` calls by visitor class (see "Visitor classes" in [`observability.md`](observability.md#visitor-classes)).
+- **Measuring it:** MCP calls by client class are in `mcp_usage_report`, and `/buy` starts in `checkout_starts_report` (see "Visitor classes" in [`observability.md`](observability.md#visitor-classes)).
 
 Web-product downloads, their endpoints and the new-product playbook stay in `docs/host-contract.md` → "Selling a downloadable web product".

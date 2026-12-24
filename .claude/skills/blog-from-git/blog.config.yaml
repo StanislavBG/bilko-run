@@ -67,7 +67,7 @@ grounding:                  # WHAT git/commit history is FOR in this pipeline �
                                           # picked this project" with "what this project is worth."
   spotlight_mode_exception: >
     cadence.no_new_work_fallback: spotlight picks its focus by LEDGER COVERAGE AGE (never-covered
-    first, then oldest-last-covered — see scripts/blog-cadence-watchdog.sh's spotlight_candidates),
+    first, then oldest-last-covered — see scripts/blog-subjects.ts),
     not by git activity at all. git still supplies nothing about the post's body even then — the
     spotlight is grounded in the candidate's live tile, README, and source.
   owner_correction: >
@@ -108,7 +108,7 @@ cadence:
                                  # work in the window, write an evergreen FEATURE SPOTLIGHT on the
                                  # most-overdue tiled project instead of skipping (SEED_RESULT: noop
                                  # / cooldown_blocked are reserved for when even that is exhausted —
-                                 # see scripts/blog-cadence-watchdog.sh's spotlight_candidates)
+                                 # see scripts/blog-subjects.ts)
   current_post_published_at: authored_at # portfolio/focused/spotlight posts are dated the moment
                                  # they are authored, not the ship date of the work they describe;
                                  # only catch-up mode's backfill posts are honestly backdated
@@ -127,14 +127,15 @@ rotation:
                                         # for backward-compatible prose, but the cooldown of 3 is
                                         # the binding constraint.
   never_repeat_previous_project: true
-  max_consecutive_untiled_posts: 1     # untiled = slug not in tile_registry
+  subject_must_be_public: true         # registry entry with public: true; scripts/blog-subjects.ts
+                                        # refuses any other subject, override or not
   tile_registry: src/data/standalone-projects.json   # host repo, the ONLY tile authority
   memory: blog-ledger.md               # append a row per post, same commit as the seed
   override: user-explicit-only         # violating a rule requires the user saying so
   retired_subjects:                    # NEVER a post's subject in any mode (focused, portfolio,
                                         # catch-up, spotlight) — not even with rotation.override.
                                         # Existing posts about them stay published, unedited.
-                                        # scripts/blog-cadence-watchdog.sh parses the `- slug:`
+                                        # scripts/blog-subjects.ts parses the `- slug:`
                                         # lines below and drops them from spotlight candidates.
     - slug: mcp-host
       what: >-
@@ -260,13 +261,11 @@ scan:
   host_repo: StanislavBG/bilko-run     # least representative repo — dominated by cron commits
   cron_noise_filter: "dashboard snapshot|hourly refresh|hourly snapshot|publish.*snapshot"
   local_reconciliation: required       # repos with no remote or unpushed-ahead are invisible to gh
-  unpushed_watchlist_lives_in: blog-ledger.md
 
 links:                                  # derive from tile_registry host.kind per project
   static-path: "https://bilko.run/projects/<slug>/"   # absolute, TRAILING slash
   external-url: "link the external/GitHub URL directly"
   react-route: "https://bilko.run/products/<slug>"    # absolute
-  untiled: "link GitHub only if the work is actually pushed; otherwise no code link"
   cross-post: "https://bilko.run/blog/<slug>"         # absolute
   max_ctas_per_post: 1
   absolute_urls_only: true             # owner direction 2026-10-03 — readers must be able to
@@ -300,9 +299,8 @@ gates:                                  # a phase may not hand off until its gat
   6_approve: autonomous gate — autonomy.autonomous_publish is true AND the phase-4/5 quality
     self-check (SKILL.md) passed; when autonomous_publish is false, this reverts to requiring an
     EXPLICIT USER OK, and peers/agents still cannot approve on the owner's behalf
-  7_seed: tsc clean; db tests green; ledger row + rotation state updated in the SAME commit; commit
-    uses explicit pathspecs only (never `git add -A`/`.`/`-a`); pushed to origin main ONLY;
-    live pickup verified at /api/blog after Render deploys
+  7_seed: scripts/blog-seed.sh exits 0 (readability, cadence gate, push guards; post, images, ledger
+    row and rotation state in one commit, pushed to origin main only); live pickup verified at /api/blog after Render deploys
 
 seed_mechanics:
   file: content/blog/<slug>.md         # one new markdown file per post; the server inserts unseen
@@ -312,7 +310,7 @@ seed_mechanics:
                                        # all others). Copy the newest post's frontmatter. See
                                        # content/blog/README.md.
   new_slugs_reach_production: true     # on next deploy boot (verified 2026-07-24)
-  edits_to_deployed_posts: admin blog API only (server/routes/blog.ts) — editing the post file is ignored
+  edits_to_deployed_posts: a rewrite under server/blog-rewrites/ — editing the post file is ignored
   published_at: explicit ISO string, never new Date()
   push_remote: origin                  # StanislavBG/bilko-run main, the only push target
 

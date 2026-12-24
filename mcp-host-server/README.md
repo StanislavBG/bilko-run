@@ -2,27 +2,37 @@
 
 An [MCP](https://modelcontextprotocol.io) server that lets a Claude session in a **sibling-repo app** (e.g. `~/Projects/Outdoor-Hours`, `~/Projects/Local-Score`, `~/Projects/Bilko-Game-Academy`) register, publish, and inspect its app on the bilko.run host **without editing the host repo by hand**.
 
-The host (this repo) stays the source of truth for the registry; the MCP is the API.
+The registry lives in Bilko-DB on bilko.run; the MCP reads and writes it through the host API.
+
+## Contents
+
+- [Why](#why)
+- [Tools](#tools)
+- [Build](#build)
+- [Wire it into a sibling-repo Claude session](#wire-it-into-a-sibling-repo-claude-session)
+- [Typical sibling-repo session flow](#typical-sibling-repo-session-flow)
+- [Environment variables](#environment-variables)
+- [Safety notes](#safety-notes)
 
 ## Why
 
-Per the [host contract](../docs/host-contract.md), each app lives in its own repo and its own Claude session. Without an MCP, those sessions either need write access to the host or have to ping a human ("please add my entry to projectsRegistry.ts and run the sync"). With this MCP they don't — they just call `register_static_project` and `publish_static_project` and the host repo updates and pushes itself.
+Per the [host contract](../docs/host-contract.md), each app lives in its own repo and its own Claude session. With this MCP a session calls `register_static_project` and `publish_static_project` itself; it needs no write access to the host repo and no human in the loop.
 
 ## Tools
 
 | Tool | Auth | Mutates host? | Use when |
 |---|---|---|---|
 | `get_host_contract` | none | no | First thing to call from a new session — returns the full contract markdown. |
-| `list_projects` | none | no | Check if a slug is taken; inspect what is currently registered. |
-| `get_project` | none | no | Read one registry entry (`{ slug }`) before editing its listing. Like `list_projects`, it reads the live registry from the Bilko-DB registry API, so it sees every change at once. |
-| `register_static_project` | none | yes (registry API write, live at once) | First deploy of a new app. |
-| `register_external_project` | none | yes (registry API write, live at once) | Register an app hosted on its own domain: `{ slug, url (https://), name, tagline, category, status, year, callerRepoPath, … }`. The card links straight to `url`; nothing is published. |
-| `update_project_listing` | none | yes (registry API write, live at once) | Change your own `/projects` card: `{ slug, callerRepoPath, patch }`. Only project-owned fields; `public`, slug and hosting are rejected. |
-| `set_listing_media` | none | yes (registry API write, live at once; bytes uploaded to bilko.run) | Upload your card's `video` (MP4/WebM, up to 8 MB), `shareImage` (PNG exactly 1200x630, up to 5 MB) or `icon` (square PNG 128-1024 px, up to 512 KB) from local files: `{ slug, callerRepoPath, media: { video?, shareImage?, icon? } }`; `null` removes a field. Works for static-path and external-url slugs; only the bound repo may call it. Bytes are hosted by bilko.run at `/projects/<slug>/_media/<sha256>.<ext>`, never committed; the card shows the media at once, with no deploy wait. |
-| `set_app_backend` | none | yes (registry API write, live at once) | Set or clear the origin bilko.run forwards `/projects/<slug>/api/*` to: `{ slug, callerRepoPath, origin }`, where `origin` is a bare https origin (no path, query, hash or credentials; a trailing `/` is dropped) or `null` to clear. Static-path slugs only, and only the repo bound to the slug (`host.localPath`) may call it, because the forwarder passes users' `Authorization` headers to that origin. Takes effect at once, because the forwarder rebuilds its map on every registry change (`GET /api/health` then shows `appBackends.<slug> = "registry"`); an `APP_BACKENDS` entry on Render overrides it for that slug. |
-| `app_team` | registry key | no (calls the host team API) | Manage your app's Bilko-DB team: `{ slug, callerRepoPath, action: 'list' \| 'set' \| 'remove', email?, role? }`. `list` calls `GET /api/db/<slug>/team` (one line per member: email and role); `set` calls `PUT /api/db/<slug>/team/members/<email>` with `{ role: 'owner' \| 'member' }`; `remove` calls `DELETE` on the same path. Only the bound repo may call it. The registry-scope admin key comes from `BILKO_REGISTRY_KEY`, else the file at `BILKO_REGISTRY_KEY_FILE`, else `~/.config/bilko-host/registry-key`; the owner mints it. `BILKO_HOST_URL` overrides `https://bilko.run`. Failures show the HTTP status and the API error code. |
-| `unregister_project` | none | yes | Retire an app (optionally also delete `public/projects/<slug>/`). |
-| `publish_static_project` | none | yes (copies bytes + commit + push; a changed `bilko.listing.json` is written through the registry API) | After every `vite build` in your app repo. |
+| `list_projects` | admin key | no | Check if a slug is taken; inspect what is currently registered. |
+| `get_project` | admin key | no | Read one registry entry (`{ slug }`) before editing its listing. Like `list_projects`, it reads the live registry from the Bilko-DB registry API, so it sees every change at once. |
+| `register_static_project` | admin + registry key | yes (registry API write, live at once) | First deploy of a new app. |
+| `register_external_project` | admin + registry key | yes (registry API write, live at once) | Register an app hosted on its own domain: `{ slug, url (https://), name, tagline, category, status, year, callerRepoPath, … }`. The card links straight to `url`; nothing is published. |
+| `update_project_listing` | admin + registry key | yes (registry API write, live at once) | Change your own `/projects` card: `{ slug, callerRepoPath, patch }`. Only project-owned fields; `public`, slug and hosting are rejected. |
+| `set_listing_media` | admin + registry key | yes (registry API write, live at once; bytes uploaded to bilko.run) | Upload your card's `video`, `shareImage` or `icon` from local files (size and format limits: "Card media upload" in the [host contract](../docs/host-contract.md)): `{ slug, callerRepoPath, media: { video?, shareImage?, icon? } }`; `null` removes a field. Works for static-path and external-url slugs; only the bound repo may call it. Bytes are hosted by bilko.run at `/projects/<slug>/_media/<sha256>.<ext>`, never committed; the card shows the media at once, with no deploy wait. |
+| `set_app_backend` | admin + registry key | yes (registry API write, live at once) | Set or clear the origin bilko.run forwards `/projects/<slug>/api/*` to: `{ slug, callerRepoPath, origin }`; `null` clears it. Rules and how to confirm: "App backends (forwarding)" in the [host contract](../docs/host-contract.md). |
+| `app_team` | registry key | no (calls the host team API) | Manage your app's Bilko-DB team: `{ slug, callerRepoPath, action: 'list' \| 'set' \| 'remove', email?, role? }`. `list` calls `GET /api/db/<slug>/team` (one line per member: email and role); `set` calls `PUT /api/db/<slug>/team/members/<email>` with `{ role: 'owner' \| 'member' }`; `remove` calls `DELETE` on the same path. Only the bound repo may call it. Failures show the HTTP status and the API error code. |
+| `unregister_project` | admin + registry key | yes | Retire an app (optionally also delete `public/projects/<slug>/`). |
+| `publish_static_project` | admin key; registry key too when a listing changes | yes (copies bytes + commit + push; a changed `bilko.listing.json` is written through the registry API) | After every `vite build` in your app repo. |
 | `status` | none | no | Verify a publish landed; see uncommitted state. |
 | `usage_report` | admin key | no | Per-project egress (bytes out + requests) over a trailing window. Calls `/api/admin/egress` on bilko.run with the admin key. Capacity-signal numbers measured at the origin, not Render billing figures; they under-report by up to the flush interval (60s) on every process restart. |
 | `errors_report` | admin key | no | App errors grouped by app + signature over a trailing window (`/api/admin/observability/errors`). |
@@ -68,7 +78,7 @@ Claude Code picks it up automatically when you open the repo.
 
 ### Headless / scheduled runs (`claude -p`)
 
-A project-scoped `.mcp.json` server needs interactive approval, so a headless `claude -p` run (e.g. a scheduled PRD) may never load it. For headless publishing, register the server at user scope instead (this is how this machine is configured today):
+A project-scoped `.mcp.json` server needs interactive approval, so a headless `claude -p` run (e.g. a scheduled PRD) may never load it. For headless publishing, register the server at user scope instead:
 
 ```bash
 claude mcp add -s user bilko-host -- node /home/bilko/Projects/Bilko/mcp-host-server/dist/server.js
@@ -84,12 +94,15 @@ See the [host contract](../docs/host-contract.md). `publish_static_project` need
 
 | Var | Required | Effect |
 |---|---|---|
-| `BILKO_PUBLISH_CHECKOUT` | No | Absolute path to the dedicated git checkout the server uses for every mutating call (commit + push happen here, never in your working tree). Defaults to `~/.local/state/bilko-host/publish-checkout`; missing parent directories are created on first use. |
+| `BILKO_PUBLISH_CHECKOUT` | No | Absolute path to the dedicated git checkout the server uses to commit and push published bytes (never your working tree); registry writes do not use it. Defaults to `~/.local/state/bilko-host/publish-checkout`; missing parent directories are created on first use. |
 | `TURSO_DATABASE_URL` | No | Turso database URL for manifest rows and publish-override audit logs. |
 | `TURSO_AUTH_TOKEN` | No | Auth token paired with `TURSO_DATABASE_URL`. |
-| `BILKO_ADMIN_KEY` | For `usage_report` / `errors_report` / `error_detail` / `traffic_report` / `funnel_report` / `flows_report` / `sessions_report` / `checkout_starts_report` / `mcp_usage_report` / `git_viewer_report` | Personal read-only admin API key (`bka_...`), minted at https://bilko.run/admin/secrets. Sent as `Authorization: Bearer` to the bilko.run admin API. Wins over the key file. |
+| `BILKO_ADMIN_KEY` | For every tool marked "admin key" above | Personal read-only admin API key (`bka_...`), minted at https://bilko.run/admin/secrets. Sent as `Authorization: Bearer` to the bilko.run admin API. Wins over the key file. |
 | `BILKO_ADMIN_KEY_FILE` | No | Key file read when `BILKO_ADMIN_KEY` is unset. Defaults to `~/.config/bilko-host/admin-key`. Must be mode `0600` (refused otherwise). |
-| `BILKO_BASE_URL` | No | Base URL of the host the admin API is called on. Defaults to `https://bilko.run`. |
+| `BILKO_REGISTRY_KEY` | For every tool marked "registry key" above | Registry-scope admin API key (`bka_...`), minted by the owner at https://bilko.run/admin/secrets. It can change the live registry. Wins over the key file. |
+| `BILKO_REGISTRY_KEY_FILE` | No | Key file read when `BILKO_REGISTRY_KEY` is unset. Defaults to `~/.config/bilko-host/registry-key`. Must be mode `0600` (refused otherwise). |
+| `BILKO_HOST_URL` | No | Base URL for registry and team calls. Defaults to `https://bilko.run`. |
+| `BILKO_BASE_URL` | No | Base URL for the report tools. Defaults to `https://bilko.run`. |
 
 **Admin key (one human step).** Signed in as admin, open https://bilko.run/admin/secrets → *Admin API keys* → create a key and copy the `bka_...` value (shown once). Then:
 

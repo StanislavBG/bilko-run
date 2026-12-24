@@ -15,7 +15,7 @@ The service settings hold these commands, not the repo. Read or change them thro
 
 `engines.node` in `package.json` sets the Node version. The ceiling matters: Render resolves a range to the newest release inside it on every build, so patch releases arrive on their own and a new major never does. That puts production on the newest Node 24 release. CI reads the same field (`node-version-file: package.json`), so it tests the same range.
 
-The floor stays at 22 because this machine runs Node 22. Outside the range pnpm prints an `Unsupported engine` warning on stdout, which breaks scripts that parse pnpm output, such as the blog watchdog, and fails `pnpm test` in every scheduler gate here. Raise the floor only after upgrading local Node.
+The floor stays at 22 because the owner's machine runs Node 22. Outside the range pnpm prints an `Unsupported engine` warning on stdout, which breaks scripts that parse pnpm output, such as the blog watchdog, and fails `pnpm test` in every scheduler gate here. Raise the floor only after upgrading local Node.
 
 Render uses the first of these it finds: a `NODE_VERSION` env var, `.node-version`, `.nvmrc`, `engines`. Keep the first three unset, or `engines` stops deciding anything. An exact pin in `.node-version` would also stop patch releases.
 
@@ -35,13 +35,13 @@ Env vars live in the Render dashboard (service → Environment). They are not co
 
 [`.env.example`](../.env.example) is the one list of env var names the code reads, each with a one-line meaning. Copy it to `.env` for local dev. Where the behavior behind a var is documented:
 
-- Stripe keys and the live/test split: [commerce.md](commerce.md) ("Stripe live vs test").
+- Stripe keys and the live/test split: [host-contract.md](host-contract.md#stripe-live-vs-test).
 - `PLAY_CURRENCY_SALES_OPEN` and `PLAY_CURRENCY_FREE_PACKS`: [commerce.md](commerce.md) ("Play currency"); switching them is under [Realtime relay constraints](#realtime-relay-constraints).
 - `ROOMS_CLOSED`: [host-contract.md](host-contract.md) ("Authoritative game rooms") and [Realtime relay constraints](#realtime-relay-constraints).
 - `BILKO_CSP_ENFORCE`: [host-internals.md](host-internals.md).
 - `BILKO_GAME_HMAC_KEY`: [host-contract.md](host-contract.md) ("Game services").
 - `SM_RELAY_ALLOWED_EMAILS`: which accounts may use the Session Manager relay (pair a desktop, pair a service, use the web remote, own drop boxes). Unset means any signed-in account may pair a desktop; otherwise a comma-separated email list. Read on every call. Details: [host-internals.md](host-internals.md) ("Session Manager relay drop boxes").
-- `SM_RELAY_BOXES_ALLOWED_EMAILS`: which accounts may create Session Manager drop boxes. Unset means site admins only, `*` means every account, otherwise a comma-separated email list. Read on every call. Details: [host-internals.md](host-internals.md) ("Session Manager relay drop boxes").
+- `SM_RELAY_BOXES_ALLOWED_EMAILS`: which accounts may create Session Manager drop boxes. Values and details: [host-internals.md](host-internals.md) ("Session Manager relay drop boxes").
 
 `APP_BACKENDS` is an optional override of the registry's `host.backend` per slug: apps set their own backend with the `bilko-host` MCP tool `set_app_backend`, and what is forwarded and the errors apps see are in [host-contract.md](host-contract.md) ("App backends (forwarding)"). A valid entry here wins for its slug; every other slug keeps its registry backend, and an invalid entry leaves that slug on its registry backend. The value is a comma list of `<slug>=<https origin>`, for example `APP_BACKENDS=threewinds=https://<service>.onrender.com`. Unset means only registry backends are forwarded. The origin must be `https://` with no path, query or credentials (`http://` only for localhost). A malformed entry is skipped and logged at boot as `[app-backends] APP_BACKENDS entry <n> ignored: <reason>`, followed by ` (slug <slug>)` once the slug is valid; for a duplicate slug the first entry wins. Each forwarded slug logs one boot line, `[app-backends] forwarding /projects/<slug>/api/ -> <origin>/api/ (env APP_BACKENDS)` for an override or `[app-backends] forwarding /projects/<slug>/api/ -> <origin>/api/ (registry)` for a registry backend; `/api/health` lists the same slugs under `appBackends` with source `"env"` or `"registry"`. The value is read only at boot, so a change needs a redeploy.
 

@@ -2,6 +2,24 @@
 
 This is host-side implementation detail — monitoring, QA checks, cost controls, caching, observability, security headers, and the list of sanctioned app-specific host code. It's for whoever is changing the host itself. If you're publishing an app, you want [`docs/host-contract.md`](host-contract.md) instead.
 
+## Contents
+
+- [Synthetic monitoring](#synthetic-monitoring)
+- [Sanity QA gate](#sanity-qa-gate)
+- [Cost controls](#cost-controls)
+- [Static-asset caching](#static-asset-caching)
+- [Observability dashboard](#observability-dashboard)
+- [Security headers](#security-headers)
+- [Host stack and code helpers](#host-stack-and-code-helpers)
+- [React-route apps](#react-route-apps)
+- [Host test suite](#host-test-suite)
+- [Admin and webhook internals](#admin-and-webhook-internals)
+- [Web-product host steps](#web-product-host-steps)
+- [Contract code map](#contract-code-map)
+- [Session Manager relay paired clients](#session-manager-relay-paired-clients)
+- [Session Manager relay drop boxes](#session-manager-relay-drop-boxes)
+- [Sanctioned app-specific host code](#sanctioned-app-specific-host-code)
+
 ## Synthetic monitoring
 
 When run, a headless Chromium opens each sibling's `manifest.golden.path` and
@@ -10,9 +28,9 @@ land in the `synthetic_runs` table. Three consecutive failures open an alert
 (logged via `/api/telemetry/log` as a `synthetic.fail.streak` error event, and
 printed to stderr; the Resend mailer in `server/services/mailer.ts` exists but the monitor does not email). Resolution = next passing run.
 
-The `/admin` → Synthetic tab shows a per-sibling 30-day grid (green = pass,
-red = fail, grey = no run), latency p50/p95, current failure streak, and any
-open alerts.
+Pass and fail counts show per app in `/admin/observability` (app detail).
+`GET /api/admin/synthetic/grid` returns the per-sibling 30-day grid, latency
+p50/p95, failure streak and open alerts; no page reads it.
 
 Run manually:
 
@@ -41,7 +59,7 @@ Five subagents run in parallel against every live static-path target:
 
 | Subagent | Checks |
 |---|---|
-| **Smoke** | Playwright golden-path; game flow for sudoku only (`scripts/sanity-qa-runners/smoke.ts`); no console errors |
+| **Smoke** | Playwright golden-path; game flow for the slugs with their own runner in `runSmoke` (`scripts/sanity-qa-runners/smoke.ts`); no console errors |
 | **Security** | CSP headers, HSTS, frame-ancestors, no leaked secrets (sk-/AIza/JWT patterns), SSRF probe on `/api/page-fetch` (**known gap:** that route does not exist, so the probe tests nothing; `scripts/sanity-qa-runners/security.ts`) |
 | **Perf** | Lighthouse mobile audit — Performance ≥ 85, Accessibility ≥ 95, Best Practices ≥ 90, SEO ≥ 90; LCP ≤ 2.5s, CLS ≤ 0.1, TTI ≤ 3.5s |
 | **Size** | reports `manifest.bundle.sizeBytesGz` (no per-app budget, no file-count limit); manifest `fileCount` vs actual files; stale-manifest drift detection |
@@ -159,7 +177,7 @@ bilko.run sends a strict CSP plus the OWASP-recommended security header set on e
 
 ### Violation reporting
 
-Browsers POST violations to `/api/security/csp-report`. Reports are persisted in the `csp_violations` table (columns: `blocked_uri`, `violated_dir`, `document_uri`, `source_file`, `line_number`, `user_agent`, `created_at`). The endpoint keeps one row per distinct (directive, blocked URI, document) per hour and at most 10 new rows per IP per minute. A repeat of a report already on file does not count toward that limit. Every report gets `204`, including a dropped one: no browser acts on the status, and a `429` logged `Failed to load resource` in the visitor's console. Inspect violations with the admin SQL view or directly:
+Browsers POST violations to `/api/security/csp-report`. Reports are persisted in the `csp_violations` table (columns: `blocked_uri`, `violated_dir`, `document_uri`, `source_file`, `line_number`, `user_agent`, `created_at`). The endpoint keeps one row per distinct (directive, blocked URI, document) per hour and at most 10 new rows per IP per minute. A repeat of a report already on file does not count toward that limit. Every report gets `204`, including a dropped one: no browser acts on the status, and a `429` logged `Failed to load resource` in the visitor's console. No page shows them; query the table directly:
 
 ```sql
 SELECT blocked_uri, violated_dir, document_uri, COUNT(*) as n
@@ -205,38 +223,38 @@ Leaving `react-route` turns in-process auth and credit calls (`requireAuth`, `de
 ### What a `react-route` app must implement
 
 - A `<MyAppPage />` React component in `src/pages/MyAppPage.tsx`.
-- A registry mapping in `src/data/projectsRegistry.ts` (see the react-route path map there) and a route in `src/App.tsx`.
+- A registry entry, a path in `SPA_ROUTE_OVERRIDES` (`src/data/projectsRegistry.ts`) and a route in `src/App.tsx`.
 - Backend routes in `server/routes/tools/<my-app>.ts` exporting `registerMyAppRoutes(app)`, registered in `server/routes/tools/index.ts`.
 - For paid features, deduct credits via `deductToken(email)` after a successful response; for free-tier, gate via `checkRateLimit()` and increment via `incrementUsage()`.
 
 ### Adding and removing a `react-route` app
 
-- Adding: build the page, route entry and per-tool server file above, and register it by hand in `src/data/projectsRegistry.ts`; the `bilko-host` MCP covers only `static-path` and `external-url`. Then run the host's test suite (below), commit and push to `origin`.
+- Adding: build the page, route entry and per-tool server file above, register the slug with the `bilko-host` tool `register_static_project`, then map it to its `/products/<slug>` path in `SPA_ROUTE_OVERRIDES` (`src/data/projectsRegistry.ts`). That map only overrides slugs already in the registry, so without the entry no card shows. Then run the host's test suite (below), commit and push to `origin`.
 - Removing: delete the page (`src/pages/<slug>Page.tsx`) and per-tool server file (`server/routes/tools/<slug>.ts`), and remove the call from `server/routes/tools/index.ts`.
 - Add a redirect in `src/App.tsx` for any removed slug still linked from outside.
 
 ### URL canonicalization
 
-- `/products/<slug>` is the canonical path for every `react-route` app.
+- Canonical paths per host kind: ~/Projects/Bilko/docs/host-contract.md#url-canonicalization.
 - `/projects/<slug>` redirects (301-style SPA `Navigate replace`) to `/products/<slug>`.
 - `/app/<old-slug>` redirects to `/products/<canonical-slug>` per the `APP_TO_PRODUCT` map in `src/App.tsx`.
 
 ## Host test suite
 
-Before pushing a host change (including a hand-registered `react-route` app), run `pnpm test && pnpm exec tsc --noEmit && pnpm exec vite build`; all must pass. The full command list is in [`CLAUDE.md`](../CLAUDE.md#testing).
+Before pushing a host change (a new `react-route` app included), run `pnpm test && pnpm typecheck && pnpm exec vite build`; all must pass. `pnpm typecheck` covers client, server and scripts. The full command list is in [`CLAUDE.md`](../CLAUDE.md#testing).
 
 ## Admin and webhook internals
 
-- **Manifests.** The host stores the latest manifest per app in the `app_manifests` Turso table, shown at `/admin` → Manifests tab.
-- **Drift indicator.** The Manifests tab shows a per-app drift badge computed from `hostKit.version`: **green** matches the highest version seen across all manifests (`current`), **yellow** is exactly 1 minor version behind (`minor_behind`), **red** is ≥2 minors behind or a different major (`major_behind`).
+- **Manifests.** The host stores the latest manifest per app in the `app_manifests` Turso table, shown per app in `/admin/observability` (app detail).
+- **Drift indicator.** The app detail shows a drift badge comparing the manifest's `hostKit.version` with the `BILKO_LATEST_HOST_KIT` env var (unset: `unknown`): **green** is the same version (`current`), **yellow** is exactly 1 minor version behind (`minor_behind`), **red** is ≥2 minors behind or a different major (`major_behind`).
 - **Publish gate bypasses** are logged to the `publish_overrides` table (slug, gate, reason, admin_email, timestamp).
 
 Web-product admin endpoint:
 
 | Endpoint | Auth | Success | Errors |
 |---|---|---|---|
-| `GET /api/admin/web-products?days=30&exclude_self=1` | `requireAdmin` (`days` clamped 1–365; `exclude_self` defaults to 1) | 200 `{ days, excludeSelf, products[], daily[] }` — per product: views, unique visitors, checkout starts, expired + recovered checkouts, orders, revenue (cents), downloads, unique download sessions, last order/download, `releaseStored`; `daily` is per-slug per-day counts | 401/403 per `requireAdmin` |
-| `GET /api/admin/checkout-starts?days=7&limit=200` | `requireAdmin` (`days` clamped 1–365, default 7; `limit` clamped 1–1000, default 200) | 200 `{ days, since, labelsSince, totals: { counted, all, starts, ownerFlagged }, listed, truncated, starts[] }` — one row per `checkout_start` in the window, newest first, nothing filtered, each with its source, Stripe checkout session id and mode, path, `label` (human, automated or unlabeled) and `labelReasons`, `counted` (false only for owner-flagged `is_admin` rows), `mine` and `mineReasons`, visitor and session ids, the joined `session` (landing path, referrer, utm, country, device) or a `sessionNote` saying why there is none, `visitorClasses`, `hit` (agent-buy rows only, else null: the `/buy/<offer>` page hit matched by IP hash and time, 30 s before to 5 s after, with its visitor class, country, device, browser, os, referrer host, status, path and time, never the IP or user agent; a matched hit sets `visitorClasses` to its class) and `metadata`; `totals.counted` equals `checkoutStartsAll` of `GET /api/admin/web-products` at its default `exclude_self=1`, and `totals.all` adds the owner-flagged starts | 401/403 per `requireAdmin` |
+| `GET /api/admin/web-products?days=30&exclude_self=1` | `requireAdmin` (`days` clamped 1–365; `exclude_self` defaults to 1) | 200 `{ days, excludeSelf, products[], daily[] }` — per product: views, unique visitors, checkout starts, expired + recovered checkouts, orders, revenue (cents), downloads, unique download sessions, last order/download, `releaseStored`; `daily` is per-slug per-day counts; plus `checkoutStartsAll` and `coffeeRedirects` | 401/403 per `requireAdmin` |
+| `GET /api/admin/checkout-starts?days=7&limit=200` | `requireAdmin` (`days` clamped 1–365, default 7; `limit` clamped 1–1000, default 200) | 200 `{ days, since, labelsSince, totals: { counted, all, starts, ownerFlagged }, listed, truncated, starts[] }`, newest first, nothing filtered. What each row means: `checkout_starts_report` in [Observability §11](observability.md#11-reading-your-numbers-through-the-bilko-host-mcp). `totals.counted` equals `checkoutStartsAll` of `GET /api/admin/web-products` at its default `exclude_self=1`, and `totals.all` adds the owner-flagged starts | 401/403 per `requireAdmin` |
 
 The Stripe webhook (`checkout.session.completed`) dispatches on `metadata.web_product` before any generic branch: it records the order only if paid, the line-item price equals the product's resolved price id, and an email is present; it also writes a one-time purchase row (`productKey` = `wp_<slug>`). `/stripe/success` redirects web-product sessions to the product's thanks page. `checkout.session.expired` (non-test, non-owner-IP) writes a `checkout_expired` funnel row; a completed session with `recovered_from` writes `checkout_recovered`. The live endpoint must subscribe to `checkout.session.expired`.
 
@@ -247,7 +265,7 @@ The sibling's half of a new downloadable web product (zip, upload, landing and t
 1. **Stripe:** create a live Product + one-time Price. Set product/session metadata `web_product=<slug>` (the checkout route sets it on the session; the webhook relies on it).
 2. **Declare it:** add a `WEB_PRODUCTS` entry in `shared/web-products.ts` — `slug`, `name`, `productKey` (`wp_` + slug with `-` → `_`), `priceEnvVar` (`STRIPE_PRICE_WP_*`), `defaultPriceId`, `displayPrice`, `downloadLimit`, and `release: { version, filename, bytes, sha256 }` from the sibling's zip. `validateWebProducts` checks the shape, including the optional `includes` and `preview` fields. Commit and push to `origin/main`; Render deploys. The env var, when set, overrides `defaultPriceId`.
 3. **Prices:** `tests/web-product-pages.test.ts` fails when a published landing or thanks page shows a dollar amount that is not a catalog price, when the landing page lacks its own `displayPrice`, or when a sellable product's landing or thanks page is missing. To change a price, edit `shared/web-products.ts`; the test stays red until the sibling republishes the page.
-4. **Monitor** in `/admin` → Products (views, checkout starts, orders, revenue, downloads, release stored).
+4. **Monitor** in `/admin/analytics` → Products (views, checkout starts, orders, revenue, downloads, release stored).
 
 ## Contract code map
 
@@ -263,7 +281,7 @@ Where the parts of [`docs/host-contract.md`](host-contract.md) are implemented:
 
 ### robots.txt
 
-`public/robots.txt` keeps `/api/` private but explicitly allows `/mcp`, `/llms.txt`, `/api/offers` and `/api/projects` (longest match wins). It disallows `/buy/` because a browser GET creates a live Checkout session; agents acting for a user hand the link to the user, whose browser opens checkout.
+`public/robots.txt` keeps `/api/` private but explicitly allows `/mcp`, `/llms.txt`, `/api/offers` and `/api/projects` (longest match wins). It disallows `/buy/` so crawlers stay out of checkout pages; agents acting for a user hand the link to the user, whose browser shows a confirm page and opens checkout from its button.
 
 ### Game services config
 
@@ -287,7 +305,7 @@ Three Winds: `ROOM_MODULES` registers the engine's own `threeWindsRoomModule` fr
   3. Saves each table's final state, then suspends it for the next instance.
   4. Closes every socket with `1012`.
 
-  Nothing changes between the final save and the `1012` close, so a resumed table is exactly what its players last saw: the same `seq` and the same view.
+  Nothing changes between the final save and the `1012` close. What players see is in ~/Projects/Bilko/docs/host-contract.md ("Authoritative game rooms").
 
 A sweeper (every 60 s) releases held escrows older than 60 s whose table is not in this process.
 
@@ -323,7 +341,7 @@ Every owner route takes `Authorization: Bearer <token>`. A token with exactly tw
 - An email outside `SM_RELAY_ALLOWED_EMAILS` (Clerk or device): `403 not_allowed`.
 - A device token sees only the boxes of its own device; a Clerk session sees every box of the account (the account id is the Clerk email). A box the caller does not own is `404 box_not_found`.
 - Only a device token can create a box or drain one; a Clerk session there gets `403 device_token_required`.
-- Creating a box also needs the account email to pass `SM_RELAY_BOXES_ALLOWED_EMAILS`, else `403 not_enabled`. Unset means site admins (`ADMIN_EMAILS` in `server/clerk.ts`) only, `*` means every account, otherwise a comma-separated email list. Both switches are read on every call ([`docs/deployment.md`](deployment.md#env-vars)).
+- Creating a box also needs the account email to pass `SM_RELAY_BOXES_ALLOWED_EMAILS`, else `403 not_enabled`. Unset means site admins (`ADMIN_EMAILS` in `server/clerk.ts`) only, `*` means every account, otherwise a comma-separated email list. Both switches are read on every call.
 
 ### Owner routes (`server/routes/sm-relay-boxes.ts`)
 
@@ -375,11 +393,12 @@ An envelope is kept at most 30 days. It is deleted when:
 
 Host code is framework by default — it should not know about one specific app. These exceptions are allowed because the app can't work without a host-side gateway:
 
-- AI-tool gateway routes — `server/routes/tools/` (includes the PageRoast `roast_page` MCP tool, `server/routes/tools/page-roast.ts`, and its roast engine `server/services/page-roast-engine.ts`, registered on the `/mcp` catalog server), the `PAID_TOOL_SLUGS` ceiling seed in `server/db.ts`, and the `audience: 'audience-decoder'` entry of `APP_TO_PRODUCT` in `src/App.tsx`
+- AI-tool gateway routes — `server/routes/tools/` (includes the PageRoast `roast_page` MCP tool, `server/routes/tools/page-roast.ts`, and its roast engine `server/services/page-roast-engine.ts`, registered on the `/mcp` catalog server), the `PAID_TOOL_SLUGS` ceiling seed in `server/db.ts`, and the `APP_TO_PRODUCT` map in `src/App.tsx`
 - PageRoast `roast_page` on the agent surface — its name in the tool list in `server/routes/agent-storefront.ts` and its agent-key check on `/mcp` in `server/routes/project-catalog.ts`
 - Stepproof package card — the `stepproof` entry in `src/data/packages.ts`
 - Observability Command preview — the per-app sample rows (`COUNTRIES` through `HITS`) in `src/pages/admin/command/PreviewPage.tsx`
-- Session Manager — `CROSS_ORIGIN_ASSET_PREFIXES` in `server/static-cache.ts` (its widget prefix), `server/sm-relay/`, `server/routes/sm-relay.ts`, `server/routes/sm-relay-boxes.ts`, `server/routes/sm-relay-box-ingest.ts`, `server/routes/manual.ts`, `server/routes/admin-session-manager-usage.ts`, `src/pages/session-manager-landing/` (includes `SessionManagerPage.tsx` and `ManualPage.tsx`), `shared/manual-catalog.ts`, `server/services/manual.ts`, `src/lib/manualClient.ts`, `src/styles/session-manager-*.css`, `data/manual/`
+- Home page and offer copy per app — `src/data/homeProducts.ts` and the per-app entries in `shared/agent-offers.ts`
+- Session Manager — its `SPA_ROUTE_OVERRIDES` entry in `src/data/projectsRegistry.ts`, its branches in `server/og-meta.ts` and `src/pages/ProjectsPage.tsx`, `CROSS_ORIGIN_ASSET_PREFIXES` in `server/static-cache.ts` (its widget prefix), `server/sm-relay/`, `server/routes/sm-relay.ts`, `server/routes/sm-relay-boxes.ts`, `server/routes/sm-relay-box-ingest.ts`, `server/routes/manual.ts`, `server/routes/admin-session-manager-usage.ts`, `src/pages/session-manager-landing/` (includes `SessionManagerPage.tsx` and `ManualPage.tsx`), `shared/manual-catalog.ts`, `server/services/manual.ts`, `src/lib/manualClient.ts`, `src/styles/session-manager-*.css`, `data/manual/`
 - Academy gateway — `server/routes/academy.ts`, `server/services/academy-quota.ts`, `shared/academy-models.ts`
 - Shared Bilko coffee tip jar — `GET /coffee` in `server/routes/stripe.ts` plus catalog defaults in `shared/product-catalog.ts`; linked from the site footer (`src/components/Layout.tsx`) and the Session Manager landing header (`src/pages/session-manager-landing/Header.tsx`, link text and href in `copy.ts`)
 - Game config — `shared/game-config.ts`
@@ -387,10 +406,10 @@ Host code is framework by default — it should not know about one specific app.
 - Bilko Launch Kit web product — its WEB_PRODUCTS entry in shared/web-products.ts (price id + release sha256 only; the paid zip lives in the private ~/Projects/Bilko-Launch-Kit repo and the web_product_releases table)
 - Bilko Agent Factory Kit web product — its WEB_PRODUCTS entry in shared/web-products.ts (price env var + release/preview sha256 only; the zip is built in the private ~/Projects/Bilko-Launch-Kit repo and stored in the web_product_releases table)
 - Hatch planner web product — its `hatch-planner` WEB_PRODUCTS entry in `shared/web-products.ts` only; the zip and pages come from ~/Projects/Hatch-Day and the bytes live in the `web_product_releases` table
-- Human For Hire page, free hour and Bilko hour — the `bilko-hour` entry in `shared/web-products.ts`, the `'human-for-hire'` slot entry in `shared/service-slots.ts`, `shared/bilko-profile.ts` (the public contact email), `shared/booking-page.ts`, `shared/free-hour-topics.ts`, `src/pages/BookingPage.tsx`, `src/pages/BookingSteps.tsx`, `src/lib/bookingView.ts`, `src/styles/booking-page.css`, `server/bilko-profile-routes.ts` (serves `/book`, the Hire page, and 301s `/bilko`, `/hire`, `/human-for-hire` and `/projects/human-for-hire/*` to it), `server/routes/free-hour.ts` (including its `free_hour_booked` funnel event), the `free_hours_booked` count in `server/routes/admin-funnel.ts`, `server/routes/admin-bookings.ts`, the `'human-for-hire'` entry of `NO_COMMIT_SIGNAL` in `scripts/refresh-commit-order.ts` (its `host.localPath` `~/Self` is bound only so Self can edit the card), `HOST_PAGE_SLUG` and `HOST_PAGE_PATHS` in `server/page-hits.ts` (they file the page's traffic and count its views in `server/routes/admin-web-products.ts`), and the free-hour functions in `server/services/service-bookings.ts` (the generic booking code in `server/routes/service-bookings.ts`, `server/services/service-bookings.ts` and `server/services/mailer.ts` is framework)
+- Human For Hire page, free hour and Bilko hour — the `bilko-hour` entry in `shared/web-products.ts`, the `'human-for-hire'` slot entry in `shared/service-slots.ts`, `shared/bilko-profile.ts` (the public contact email), `shared/booking-page.ts`, `shared/free-hour-topics.ts`, `src/pages/BookingPage.tsx`, `src/pages/BookingSteps.tsx`, `src/lib/bookingView.ts`, `src/styles/booking-page.css`, `server/bilko-profile-routes.ts` (serves `/book`, the Hire page, and 301s `/bilko`, `/hire`, `/human-for-hire` and `/projects/human-for-hire/*` to it), `server/routes/free-hour.ts` (including its `free_hour_booked` funnel event), `server/services/free-hour-booking.ts`, the `list_free_hour_times` and `book_free_hour` tools in `server/routes/project-catalog.ts`, the `free_hours_booked` and `free_hours_booked_mcp` counts in `server/routes/admin-funnel.ts`, `server/routes/admin-bookings.ts`, the `'human-for-hire'` entry of `NO_COMMIT_SIGNAL` in `scripts/refresh-commit-order.ts` (its `host.localPath` `~/Self` is bound only so Self can edit the card), `HOST_PAGE_SLUG` and `HOST_PAGE_PATHS` in `server/page-hits.ts` (they file the page's traffic and count its views in `server/routes/admin-web-products.ts`), and the free-hour functions in `server/services/service-bookings.ts` (the generic booking code in `server/routes/service-bookings.ts`, `server/services/service-bookings.ts` and `server/services/mailer.ts` is framework)
 - Git Viewer hosted portfolios — `server/routes/tools/git-viewer.ts` (`/api/git-viewer/u/:login`, `/api/git-viewer/claim`, in-process generation + daily refresh), `server/routes/admin-git-viewer.ts` (`GET /api/admin/git-viewer/profiles`: portfolio totals without the showcase logins, `git_viewer` subscription counts and the newest 500 rows, never an email; the bilko-host `git_viewer_report` tool reads it), the `git_viewer_profiles` table (its `created_at` and `built_by` columns are set only by a row's first insert; `built_by` holds just the class, `owner`, `automation`, `visitor` or `showcase`, and both are NULL on older rows), `verifyClerkGitHubUser` in `server/clerk.ts`, and the `git_viewer` subscription tier ($5/yr; `STRIPE_PRICE_GITVIEWER`; `priceToPlanTier` → `git_viewer` for the current price and the retired $5/mo one kept in `legacyPriceIds`, which sets `gitViewer` but never `isPro`). Generation uses the `@bilkobibitkov/git-viewer` library, loaded lazily
 - Bilko credits menu — `shared/bilko-menu.ts` and the menu order code built on it (`server/services/menu-orders.ts`, `server/routes/menu-orders.ts`); see [`docs/commerce.md`](commerce.md)
-- ContentGrade is retired. There are no license keys and no Pro sales. `/upgrade` redirects home. The subscription lifecycle (webhook `saveSubscription`, billing portal, `priceToPlanTier`) stays only until Stripe shows zero active ContentGrade subscriptions.
+- ContentGrade is retired. There are no license keys and no Pro sales. `/upgrade` redirects home. What stays of its subscription code, and until when: [`docs/commerce.md`](commerce.md#stripe-subscription-lifecycle).
 - Three Winds (3PMahjong) play currency and rooms: `shared/play-currency-catalog.ts` (tiers, tael packs, tile sets), `server/rooms/modules.ts` (registers the engine's `threeWindsRoomModule` as is; its rule hooks, including the R4.6 claim-window deadline, live in the engine) and the `@threewinds/engine` dependency (`npm:@bilkobibitkov/threewinds-engine`). The ledger, room runtime and routes are framework.
 - Hatch Day sub-pages in the sitemap — the `hatch-day` entries of `EXTRA_PAGES` in `server/routes/sitemap.ts` (the calculator, the planner page and one hatch-time page per bird); `/sitemap.xml` lists each page only while its `index.html` is published and the project is live, public or not
 

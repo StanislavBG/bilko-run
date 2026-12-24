@@ -3,6 +3,12 @@
 This is the operational playbook. Rotate any secret >90 days old, after a
 suspected leak, or when anyone with access to it leaves.
 
+## Contents
+
+- [Inventory](#inventory)
+- [General principles](#general-principles)
+- [Per-secret procedures](#per-secret-procedures)
+
 ## Inventory
 
 | Name | Vendor | Where used | Failure mode if leaked |
@@ -22,8 +28,9 @@ suspected leak, or when anyone with access to it leaves.
 | `STRIPE_TEST_SECRET_KEY` | Stripe | `server/services/stripe.ts` (`getStripeTest`): test-mode client for owner checkouts (`POST /api/web-products/:slug/checkout` in `server/routes/web-products.ts` reports it as not configured when unset) | test-mode data only |
 | `ANALYTICS_VISITOR_SALT` | Bilko | `server/page-hits.ts` (`stableVisitorId`): salts the stable visitor hash. When unset it falls back to a salt hard-coded in that file (`bilko-visitor-v1`), so an unset value is guessable and visitor ids can be recomputed from IP + user agent | de-anonymised visitor ids |
 | Admin API key (`bka_…`) | Bilko | minted by `scripts/mint-admin-key.ts` (`pnpm admin-key:mint --install`) into the `admin_api_keys` table; verified in `server/clerk.ts` (`requireAdmin`) via `server/services/admin-api-keys.ts`; the raw key lives only in `~/.config/bilko-host/admin-key` (or `BILKO_ADMIN_KEY_FILE`). Not a Render env var | read access to every `/api/admin/*` GET |
+| Registry key (`bka_…`, `registry` scope) | Bilko | minted by the owner at https://bilko.run/admin/secrets; the `bilko-host` MCP reads it from `~/.config/bilko-host/registry-key` (or `BILKO_REGISTRY_KEY`). Not a Render env var | live project registry and Bilko-DB team membership changed: cards edited or removed, an app's `/api/` traffic (with users' sign-in tokens) forwarded to an attacker's origin |
 
-The admin Secrets seed in `server/db.ts` does not list `GITHUB_TOKEN`, `RESEND_API_KEY`, `STRIPE_TEST_SECRET_KEY`, `ANALYTICS_VISITOR_SALT` or the admin key, so "Mark rotated" has no row for them yet.
+The admin Secrets seed in `server/db.ts` does not list `GITHUB_TOKEN`, `RESEND_API_KEY`, `STRIPE_TEST_SECRET_KEY`, `ANALYTICS_VISITOR_SALT`, the admin key or the registry key, so "Mark rotated" has no row for them yet.
 
 ## General principles
 
@@ -42,9 +49,9 @@ The admin Secrets seed in `server/db.ts` does not list `GITHUB_TOKEN`, `RESEND_A
 1. Stripe dashboard → Developers → API keys → Roll secret key. Copy the new key.
 2. Render dashboard → bilko-run service → Environment → set `STRIPE_SECRET_KEY` to the new value (and `STRIPE_API_KEY` if you run `scripts/cost-monitor.ts`). Save.
 3. Render redeploys (~2–3 min). Watch the deploy finish.
-4. Verify: `POST /api/stripe/create-checkout-session` as a signed-in user returns a Checkout URL (no 5xx). Do not complete the payment.
+4. Verify: `POST /api/web-products/<slug>/checkout?dryRun=1` for a product on sale succeeds (no 5xx). It opens no session.
 5. Stripe dashboard → revoke old key.
-6. Run `POST /api/admin/secrets/STRIPE_SECRET_KEY/rotated`.
+6. Mark it rotated at https://bilko.run/admin/secrets (`POST /api/admin/secrets/STRIPE_SECRET_KEY/rotated` needs an admin sign-in; a `bka_` key is refused).
 
 ### `STRIPE_WEBHOOK_SECRET`
 
@@ -124,7 +131,7 @@ To add a project, or rotate one project's token with no downtime (a slug may app
 
 ### `SM_USAGE_READ_TOKEN`
 
-No script in the sibling repos holds this today; check the owner's local scripts before rotating.
+No script in the sibling repos holds this; check the owner's local scripts before rotating.
 
 1. Generate a new random token (`openssl rand -hex 32`).
 2. Render env update + redeploy, then update any script that reads the usage route.
@@ -167,8 +174,15 @@ No script in the sibling repos holds this today; check the owner's local scripts
 
 ### Admin API key
 
-1. Run `TURSO_DATABASE_URL=… TURSO_AUTH_TOKEN=… pnpm admin-key:mint --install`. It mints a new `bka_` key, revokes older live keys with the same label, and writes the file at `~/.config/bilko-host/admin-key`. The key is never printed.
-2. Verify: `GET /api/admin/secrets` with the new key as Bearer returns 200; the old key returns 401.
+1. Run `TURSO_DATABASE_URL=… TURSO_AUTH_TOKEN=… pnpm admin-key:mint --install`. It mints a new `bka_` key, revokes older live keys with the same label, and writes the file at `~/.config/bilko-host/admin-key`. The key is never printed and expires after 365 days.
+2. Verify: `GET /api/admin/secrets` with the new key as Bearer returns 200; the old key returns 403.
+
+### Registry key
+
+1. Signed in as admin, open https://bilko.run/admin/secrets and create an admin API key with the Registry write scope (shown once).
+2. Replace the contents of `~/.config/bilko-host/registry-key`, keeping mode `0600`.
+3. Verify: the `bilko-host` tool `app_team` with action `list` succeeds.
+4. Revoke the old key on the same page.
 
 ### MCP Registry publish key
 

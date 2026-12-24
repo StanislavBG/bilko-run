@@ -4,6 +4,25 @@ Companion to [`host-contract.md`](./host-contract.md). That document covers the 
 
 The two contracts are independent: a sibling app may also publish parts of itself to npm; a published npm package need not be a sibling app. A package that is both (for example a CLI that also has a `/projects/<slug>/` page) follows both contracts.
 
+## Contents
+
+- [What the host provides for npm packages](#what-the-host-provides-for-npm-packages)
+- [What this applies to](#what-this-applies-to)
+- [When code earns its own npm package](#when-code-earns-its-own-npm-package)
+- [Three kinds of publishable package](#three-kinds-of-publishable-package)
+- [Required file tree](#required-file-tree)
+- [Required `package.json` fields](#required-packagejson-fields)
+- [Required scripts](#required-scripts)
+- [Required metadata files](#required-metadata-files)
+- [Versioning](#versioning)
+- [BYOK (AI tool CLIs)](#byok-ai-tool-clis)
+- [Releasing](#releasing)
+- [`files` field integrity](#files-field-integrity)
+- [Package size](#package-size)
+- [Monorepo subpackage extras](#monorepo-subpackage-extras)
+- [Naming conventions](#naming-conventions)
+- [Cross-references](#cross-references)
+
 ## What the host provides for npm packages
 
 Nothing at runtime. npm packages are standalone: they don't inherit bilko.run auth, credits, Clerk, or Stripe. The shared parts are:
@@ -130,7 +149,7 @@ Changesets config (`.changeset/`) lives at the repo root when the repo uses it. 
 
 ## Versioning
 
-- **Changesets repos (this repo for host-kit, Preflight):** add a changeset per change with `pnpm changeset`; at release time `pnpm changeset version` bumps `package.json` and writes the CHANGELOG entry.
+- **Changesets repos (this repo for host-kit, Preflight):** add a changeset per change with `pnpm changeset` (in this repo, run it from `packages/host-kit/` as `pnpm exec changeset`, because only that package installs the CLI); at release time `pnpm changeset version` bumps `package.json` and writes the CHANGELOG entry.
 - **Other single-package repos:** `pnpm version <semver>` plus a hand-written CHANGELOG entry.
 - **Never skip a version.** A CHANGELOG hole signals abandonment to consumers.
 

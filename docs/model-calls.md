@@ -16,6 +16,8 @@ npx tsx scripts/claude-task.ts --pipeline <p> --step <s> --timeout <sec> [--cwd 
 - Session Manager unreachable (no `~/.claude/session-manager/admin-api.json`, or no connection), or `404` with `unknownRoute`: claude runs directly and one import record is appended to `data/sm-task-spool.jsonl` (gitignored). The next successful Task flushes it through `POST /admin/tasks/import`.
 - Every other Session Manager refusal (`403 tasks_disabled`, `422 model_unresolved`, `429 usage_held`, …) is an error. It is never bypassed with a direct run.
 
+Never set `ANTHROPIC_API_KEY` in `.env` or in a spawned process: it overrides the `claude` CLI's own sign-in and every run fails. The Academy proxy uses its own name, `ANTHROPIC_API_KEY_ACADEMY`.
+
 Overrides for tests: `BILKO_SM_ADMIN_API` (discovery file) and `BILKO_SM_TASK_SPOOL` (spool file).
 
 ## Call sites

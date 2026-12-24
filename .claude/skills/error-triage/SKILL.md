@@ -14,10 +14,9 @@ Ledger: `.claude/skills/error-triage/ledger.md` (table: signature, app, routed-t
 ## One-time setup
 
 1. Sign in at https://bilko.run/admin/secrets and create an admin API key (read-only; shown once).
-2. Put it in `mcpServers."bilko-host".env.BILKO_ADMIN_KEY` in `~/.claude.json`.
-3. Restart Claude Code.
+2. Save it in `~/.config/bilko-host/admin-key` with mode `0600`. No restart is needed.
 
-**Never paste the key into a chat.** Session transcripts are committed to this public repo.
+**Never paste the key into a chat.** Session transcripts keep whatever is pasted.
 
 ## Procedure
 
@@ -25,7 +24,7 @@ Ledger: `.claude/skills/error-triage/ledger.md` (table: signature, app, routed-t
    the user asks). Groups carry `app`, `signature`, `name`, `count`, `firstSeen`, `lastSeen`,
    `versions`, `sampleUrl`, `sampleId`. If the call returns an error containing `BILKO_ADMIN_KEY is not
    set`, or one saying the key is invalid, expired or revoked, STOP. Say: "errors_report cannot reach
-   the bilko.run admin API. Follow the One-time setup in the error-triage skill, restart Claude Code,
+   the bilko.run admin API. Follow the One-time setup in the error-triage skill
    and re-run." Do nothing else.
 2. **Classify** each group:
    - **noise** — browser extensions (`chrome-extension://`, `moz-extension://`), bots/crawlers,
@@ -36,13 +35,11 @@ Ledger: `.claude/skills/error-triage/ledger.md` (table: signature, app, routed-t
    - **needs-more-data** — can't tell from signature and sample; note what's missing.
 3. **Detail.** For every real-bug, call `mcp__bilko-host__error_detail` with `id: sampleId`. Read the
    stack and URL before deciding the owner.
-4. **Own.** Look up the group's `app` in `src/data/standalone-projects.json` (or
-   `mcp__bilko-host__get_project`).
+4. **Own.** Look up the group's `app` with `mcp__bilko-host__get_project`.
    - `host.localPath` outside this repo → owner is that sibling project.
    - Host code (Session Manager relay, Academy gateway, Git Viewer routes, `server/`, `src/` chrome)
      or no registry match → owner is this repo.
-   - **Gateway-pattern AI tools** (stack-audit, launch-grader, ad-scorer, headline-grader,
-     thread-grader, email-forge, audience-decoder, page-roast) can fail in either place. Decide from
+   - **Gateway-pattern AI tools** (one file each in `server/routes/tools/`) can fail in either place. Decide from
      frames: host server stacks name `server/` paths (owner: this repo, `server/routes/tools/<slug>.ts`);
      browser stacks name `/projects/<slug>/assets` (owner: the sibling).
 5. **Dedup.** Read the ledger. Skip a signature already present for that app unless its count grew by

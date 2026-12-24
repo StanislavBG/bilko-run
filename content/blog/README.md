@@ -23,7 +23,8 @@ To change a live post, add a rewrite under `server/blog-rewrites/`.
 
 ## Categories
 
-`build-log`, `lessons`, `deep-dive`, `market`, `product` (the list in `blog.config.yaml`).
+The list is `categories:` in `.claude/skills/blog-from-git/blog.config.yaml`. The page labels are in
+`src/pages/BlogPage.tsx`.
 
 ## Blog videos
 

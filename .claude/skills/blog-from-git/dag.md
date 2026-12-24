@@ -3,8 +3,7 @@
 Borrowed from Burrow's research pipeline (`~/Projects/burrow/app/dashboard/routes/research.py`,
 `_run_pipeline`): split an objective into questions, gather sourced snippets for each, group them
 into themes, write each section only from its own snippets, add an intro and close, make a visual.
-The old single "Draft" step had none of that structure. This file adds it. Phase numbers 1-7 do not
-change (`scripts/blog-cadence-watchdog.sh` prompts reference them), so the steps are sub-steps.
+The steps are sub-steps of phases 1-7.
 
 | Step | Name | Phase | Consumes | Produces |
 |---|---|---|---|---|
@@ -14,6 +13,19 @@ change (`scripts/blog-cadence-watchdog.sh` prompts reference them), so the steps
 | 5b | Write | 5 Draft | one section's evidence at a time | the post body, `content/blog/<slug>.md` draft |
 | 5c | Compose | 5 Draft | `outline.json`, the written sections | hook, close, `renditions/linkedin.md`, `renditions/x.md` |
 | 5d | Illustrate | 5 Draft (after) | `outline.json` figure fields | figures per `images.md` |
+
+## Contents
+
+- [Artifacts live in `drafts/<slug>/`](#artifacts-live-in-draftsslug)
+- [3a Decompose](#3a-decompose)
+- [3b Gather](#3b-gather)
+- [Traps (keep checking for them)](#traps-keep-checking-for-them)
+- [5a Outline](#5a-outline)
+- [5b Write](#5b-write)
+- [5c Compose](#5c-compose)
+- [5d Illustrate](#5d-illustrate)
+- [Budget](#budget)
+- [Gate](#gate)
 
 ## Artifacts live in `drafts/<slug>/`
 
@@ -61,14 +73,12 @@ Tell each research agent to return evidence items only, not the post, and to rep
 
 ## Traps (keep checking for them)
 
-- **Story units can be misdated.** One backfill slot's planned story ("scheduler fixes, late
-  June") turned out to have happened on July 18 — the research agent caught it by reading commit
-  dates. **Slot dates must follow verified commit dates, not the other way around**; move the slot
+- **Story units can be misdated.** Read the commit dates. **Slot dates must follow verified commit dates, not the other way around**; move the slot
   rather than backdate a post about work that hadn't happened yet.
 - **"Pushed recently" ≠ "work is on GitHub."** Repos can be dozens-to-hundreds of commits ahead of
-  origin (2026-07-24: signal-builder +105, burrow +174, sigma-plus no remote). Every agent must
+  origin, or have no remote at all. Every agent must
   report ahead/behind status; posts about unpushed work must not link commits or imply the code is
-  public. Maintain the ledger's unpushed-repo watchlist from these reports.
+  public.
 - **Live numbers may belong to a newer regime than the backdated slot.** A KPI redefined after the
   slot date makes today's scorecard anachronistic for that post. Prefer period-correct numbers
   queried from operational DBs (run tables, logs) over today's live scorecard; if only the live
@@ -82,7 +92,7 @@ Tell each research agent to return evidence items only, not the post, and to rep
 
 Pick the tone, then group the evidence into sections. Each section needs at least
 `pipeline.min_evidence_per_section` (2) evidence ids. The tone's `max_sections` caps the count
-(changelog 2, shipped-note 3, problem-outcome 3, field-note 5, metric-update 3). A section that can't
+(`tones:` in `blog.config.yaml`). A section that can't
 reach 2 evidence ids is dropped, so a thin story becomes a short post on purpose. Every required
 question must be covered by evidence cited in some section.
 
@@ -115,10 +125,9 @@ illustrates a specific section.
 
 ## Budget
 
-`target = hook_words + n * section_words + close_words` (defaults 50 + n × 140 + 60), where `n` is
-the number of sections in `outline.json`. The post must land within ± `tolerance` (20%) of the
-target, clamped to `blog_min_words` (200) and `blog_max_words` (1000). Example: 3 sections →
-target 530, allowed 424-636 words. All numbers live in `blog.config.yaml` under `pipeline:`.
+`target = hook_words + n * section_words + close_words`, where `n` is the number of sections in
+`outline.json`. The post must land within ± `tolerance` of the target, clamped to `blog_min_words`
+and `blog_max_words`. The numbers live only in `blog.config.yaml` under `pipeline:`.
 
 ## Gate
 

@@ -2,6 +2,17 @@
 
 Read BEFORE drafting a word of the post body.
 
+## Contents
+
+- [Plain language (GED level)](#plain-language-ged-level)
+- [Links readers can click](#links-readers-can-click)
+- [Written to travel (LinkedIn-ready, no selling)](#written-to-travel-linkedin-ready-no-selling)
+- [Feature-VALUE, not changelog (the thing that keeps going wrong)](#feature-value-not-changelog-the-thing-that-keeps-going-wrong)
+- [Tones (pick ONE per post; we are experimenting)](#tones-pick-one-per-post-we-are-experimenting)
+- [Calibration set (read both before drafting)](#calibration-set-read-both-before-drafting)
+- [The bot-tell blocklist — do NOT ship a post containing these](#the-bot-tell-blocklist--do-not-ship-a-post-containing-these)
+- [Positive voice rules (`blog.config.yaml` wins on any conflict)](#positive-voice-rules-blogconfigyaml-wins-on-any-conflict)
+
 ## Plain language (GED level)
 
 Owner direction, 2026-10-02: write at a GED / about 8th-grade reading level — the US Federal
@@ -135,11 +146,8 @@ Length is computed per post from the outline (`dag.md` defines the steps; `scrip
 enforces them). Defaults live in `DEFAULT_PIPELINE_CONFIG` and are overridden by the `pipeline:` block
 in `blog.config.yaml`.
 
-- **Blog:** target = hook 50 + 140 per outline section + close 60 words. The allowed range is the
-  target ±20%, clamped to 200–1000 words (blog max 1000). Example: 3 sections → target 530, range 424–636.
-  The tone's **Max sections** column caps how many sections the outline may have.
-- **LinkedIn rendition:** 120–250 words, with one real `https://` link.
-- **X rendition:** 280 characters or fewer.
+Post, LinkedIn and X lengths, and the section cap per tone, are the `pipeline:` and `tones:` numbers
+there.
 
 Cut ruthlessly (Graham): if a paragraph states a capability but adds no value, no number, and no
 stance, delete it. One change told well beats five listed.

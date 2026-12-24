@@ -2,7 +2,7 @@
 slug: "launch-kit-finished-product-launch-plan"
 title: "Launch Kit Turns a Finished Product Into a Launch Plan"
 excerpt: "Launch Kit is eight Claude skills that turn one short brief into a scored landing page, launch emails, and a day-by-day launch week."
-category: "Product Update"
+category: "product"
 published: true
 published_at: "2026-12-24T17:00:00.000Z"
 order: 64

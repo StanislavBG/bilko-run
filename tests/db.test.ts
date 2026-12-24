@@ -147,4 +147,26 @@ describe('Database', () => {
     await dbRun('DELETE FROM data_migrations WHERE id = ?', MIGRATION);
     await initDb();
   });
+
+  it('moves "Product Update" posts to product once and leaves other categories alone', async () => {
+    const MIGRATION = '2026-12-24-blog-category-product-update-to-product';
+    const ins = (slug: string, category: string) =>
+      dbRun(
+        'INSERT INTO blog_posts (slug, title, excerpt, content, category, published, published_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        slug, 't', 'e', 'c', category, 1, '2026-01-01',
+      );
+    const cat = async (slug: string) =>
+      (await dbGet<{ category: string }>('SELECT category FROM blog_posts WHERE slug = ?', slug))!.category;
+    await ins('cat-migration-old', 'Product Update');
+    await ins('cat-migration-other', 'lessons');
+    await dbRun('DELETE FROM data_migrations WHERE id = ?', MIGRATION);
+    await initDb();
+    expect(await cat('cat-migration-old')).toBe('product');
+    expect(await cat('cat-migration-other')).toBe('lessons');
+    // Applied once: a row that regresses later is not touched by a second boot.
+    await dbRun('UPDATE blog_posts SET category = ? WHERE slug = ?', 'Product Update', 'cat-migration-old');
+    await initDb();
+    expect(await cat('cat-migration-old')).toBe('Product Update');
+    await dbRun('DELETE FROM blog_posts WHERE slug IN (?, ?)', 'cat-migration-old', 'cat-migration-other');
+  });
 });

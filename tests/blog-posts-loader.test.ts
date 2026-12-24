@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, writeFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { readFileSync } from 'fs';
+import yaml from 'js-yaml';
 import { loadBlogPosts } from '../server/blog-posts.js';
 
 let dir: string;
@@ -79,5 +81,15 @@ describe('loadBlogPosts', () => {
     writeFileSync(join(dir, 'notes.txt'), 'not a post');
     writeFileSync(join(dir, 'broken.json'), '{');
     expect(loadBlogPosts(dir).map(p => p.slug)).toEqual(['ok']);
+  });
+});
+
+describe('live post categories', () => {
+  it('every post file uses a category from blog.config.yaml', () => {
+    const cfg = yaml.load(
+      readFileSync(join(__dirname, '../.claude/skills/blog-from-git/blog.config.yaml'), 'utf-8'),
+    ) as { categories: string[] };
+    const bad = loadBlogPosts().filter(p => !cfg.categories.includes(p.category)).map(p => `${p.slug}: ${p.category}`);
+    expect(bad).toEqual([]);
   });
 });

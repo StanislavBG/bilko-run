@@ -2,7 +2,7 @@
 slug: "family-frame-calendar-map"
 title: "Family Frame's Calendar Now Shows You Where Events Are"
 excerpt: "Family Frame's calendar now shows a map pin for every event, plus an easier day-by-day view."
-category: "Product Update"
+category: "product"
 published: true
 published_at: "2026-12-21T17:00:00.000Z"
 order: 63

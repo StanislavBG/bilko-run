@@ -2,7 +2,7 @@
 slug: "game-academy-four-2v2-games"
 title: "Bilko Game Academy: Four 2v2 Games, One Login"
 excerpt: "Bilko Game Academy now holds four free 2v2 arena games you can play in your browser with a friend, with sign-in keeping your progress across devices."
-category: "Product Update"
+category: "product"
 published: true
 published_at: "2026-12-18T14:45:00.000Z"
 order: 62

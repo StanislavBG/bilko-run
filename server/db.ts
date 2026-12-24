@@ -341,6 +341,15 @@ export async function initDb(): Promise<void> {
     },
   ], doneIds);
 
+  // "Product Update" is not one of the five blog categories; seeding never
+  // rewrites an existing row, so move the live rows once.
+  await applyDataMigrationOnce('2026-12-24-blog-category-product-update-to-product', [
+    {
+      sql: 'UPDATE blog_posts SET category = ?, updated_at = ? WHERE category = ?',
+      args: ['product', new Date().toISOString(), 'Product Update'],
+    },
+  ], doneIds);
+
   // One-shot fix for prod rows already seeded with the same-day timestamp
   // before this reschedule landed. WHERE pins both slug and the OLD
   // published_at so an owner edit to a different date is never clobbered.

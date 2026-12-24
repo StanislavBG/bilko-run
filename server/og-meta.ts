@@ -101,7 +101,7 @@ export function loadOgProjects(file?: string): OgProject[] {
 const versionCache = new Map<string, string>();
 
 /** 8-hex content version for a project's card: copy plus icon/shareImage bytes when readable. */
-function projectVersion(p: OgProject, staticRoot?: string): string {
+export function projectVersion(p: OgProject, staticRoot?: string): string {
   const key = JSON.stringify([p.slug, p.displayName ?? p.name, p.tagline, p.category, p.icon ?? '', p.shareImage ?? '', staticRoot ?? '']);
   const hit = versionCache.get(key);
   if (hit) return hit;

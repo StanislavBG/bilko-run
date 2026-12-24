@@ -161,8 +161,9 @@ const distPath = distCandidates.find(p => existsSync(p)) ?? distCandidates[0];
     .map(p => ({ slug: p.slug, title: p.title, excerpt: p.excerpt }));
   registerOgRoutes(app, { projects, blogPosts, dynamic: [gitViewerOg], staticRoot: distPath });
 }
-// The live registry snapshot as a JSON element in every SPA shell (src/data/projectsRegistry.ts).
-registerRegistryInject(app);
+// The live registry snapshot and card versions as JSON elements in every SPA shell
+// (src/data/projectsRegistry.ts). Same staticRoot as the OG routes, so versions match og:image.
+registerRegistryInject(app, { staticRoot: distPath });
 
 // Owner-uploaded card media (/projects/<slug>/_media/<sha256>.<ext>) from the DB.
 // Registered before @fastify/static so this specific route wins over the static

@@ -113,7 +113,12 @@ export const WEB_PRODUCTS: readonly WebProduct[] = [
     amountCents: 300,
     displayPrice: '$3',
     downloadLimit: 20,
-    release: null,
+    release: {
+      version: '1.0.0',
+      filename: 'hatch-planner-1.0.0.zip',
+      bytes: 162399,
+      sha256: '4679e9a6057f95912caa87a46e011150fc811c58be75a1944dead52b8f3b7929',
+    },
     pageSlug: 'hatch-day/hatch-planner',
   },
   {

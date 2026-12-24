@@ -121,9 +121,9 @@ describe('offers are listed only when they can be bought and delivered', () => {
     await a.close();
   });
 
-  describe('hatch-planner, declared with release null', () => {
-    it('is absent from /api/offers, /llms.txt and /mcp list_offers', async () => {
-      expect(WEB_PRODUCTS.find((p) => p.slug === 'hatch-planner')).toMatchObject({ release: null });
+  describe('hatch-planner', () => {
+    it('zip not stored: absent from /api/offers, /llms.txt and /mcp list_offers', async () => {
+      expect(stored.has(pinned('hatch-planner'))).toBe(false);
       const a = await app();
       const viaApi = (await a.inject({ method: 'GET', url: '/api/offers' })).json().offers.map((o: { id: string }) => o.id);
       const llms = (await a.inject({ method: 'GET', url: '/llms.txt' })).body;
@@ -140,11 +140,27 @@ describe('offers are listed only when they can be bought and delivered', () => {
       ['GET', '/buy/hatch-planner'],
       ['POST', '/buy/hatch-planner'],
       ['HEAD', '/buy/hatch-planner?dryRun=1'],
-    ] as const)('%s %s answers 503 and creates no Stripe session', async (method, url) => {
+    ] as const)('zip not stored: %s %s answers 503 and creates no Stripe session', async (method, url) => {
       const a = await app();
       const res = await a.inject({ method, url, headers: { 'user-agent': HUMAN_UA }, remoteAddress: `10.7.0.${++ip}` });
       expect(res.statusCode).toBe(503);
       expect(sessionsCreate).not.toHaveBeenCalled();
+      await a.close();
+    });
+
+    it('zip stored: listed at $3 with its buy link, and a browser POST opens a 300 cent session', async () => {
+      stored.add(pinned('hatch-planner'));
+      const a = await app();
+      const offers = (await a.inject({ method: 'GET', url: '/api/offers' })).json().offers as { id: string }[];
+      expect(offers.find((o) => o.id === 'hatch-planner')).toMatchObject({
+        price: '$3', amount: 3, currency: 'USD', billing: 'one_time', buyUrl: 'https://bilko.run/buy/hatch-planner',
+      });
+      const res = await a.inject({ method: 'POST', url: '/buy/hatch-planner', headers: { 'user-agent': HUMAN_UA }, remoteAddress: `10.7.0.${++ip}` });
+      expect(res.statusCode).toBe(302);
+      expect(res.headers.location).toBe('https://checkout.stripe.com/c/pay/cs_test_abc');
+      expect(sessionsCreate).toHaveBeenCalledTimes(1);
+      const [item] = sessionsCreate.mock.calls[0][0].line_items;
+      expect(item).toMatchObject({ price_data: { currency: 'usd', unit_amount: 300 }, quantity: 1 });
       await a.close();
     });
   });

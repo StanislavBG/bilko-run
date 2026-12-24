@@ -65,6 +65,10 @@ describe('catalog constants', () => {
       downloadLimit: 20,
       pageSlug: 'hatch-day/hatch-planner',
     });
+    expect(p.release).toEqual({
+      version: '1.0.0', filename: 'hatch-planner-1.0.0.zip', bytes: 162399,
+      sha256: '4679e9a6057f95912caa87a46e011150fc811c58be75a1944dead52b8f3b7929',
+    });
     expect(p.defaultPriceId).toBeUndefined();
     expect(isWebProductPriced(p, {})).toBe(true);
   });

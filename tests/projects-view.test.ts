@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { PUBLIC_CARDS, HUB_CARDS, projectCard } from '../src/data/projectsView';
 import { isHostedMediaPath } from '../shared/listing-media';
 import { PROJECTS } from '../src/data/projectsRegistry';
@@ -11,7 +11,8 @@ import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import { resolveOg, loadOgProjects } from '../server/og-meta';
 import { buildAssetVersions } from '../shared/asset-versions';
-import { cardImageUrl, assetUrl, assetHasAudio } from '../src/data/assetVersions';
+import { cardImageUrl, assetUrl, assetHasAudio, readInjectedCardVersions } from '../src/data/assetVersions';
+import { CARD_VERSIONS_ELEMENT_ID } from '../server/registry-inject';
 
 const COUNTS = commitCounts as Record<string, number>;
 const PUBLIC_PROJECTS = PROJECTS.filter(p => p.public === true);
@@ -74,6 +75,74 @@ describe('projectsView share-card thumbnails', () => {
   it('assetUrl returns the bare path for an unknown path', () => {
     expect(assetUrl('/projects/nope/clip.mp4')).toBe('/projects/nope/clip.mp4');
     expect(assetUrl('/projects/nope/clip.mp4', { cards: {}, files: {}, audio: [] })).toBe('/projects/nope/clip.mp4');
+  });
+});
+
+describe('live card versions from the page', () => {
+  // The static import above ran without a document, so it holds the build-time versions.
+  const [slug, otherSlug] = PUBLIC_CARDS.filter(c => c.type === 'project').map(c => c.slug);
+  const LIVE = '0123abcd';
+  const fakeDoc = (text: string | null) =>
+    ({
+      getElementById: (id: string) =>
+        id === CARD_VERSIONS_ELEMENT_ID && text !== null ? { textContent: text } : null,
+    }) as unknown as Document;
+
+  async function withPage(text: string | null, check: (m: typeof import('../src/data/assetVersions')) => void) {
+    vi.resetModules();
+    vi.stubGlobal('document', fakeDoc(text));
+    try {
+      check(await import('../src/data/assetVersions'));
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  }
+
+  const MALFORMED: [string, string | null][] = [
+    ['missing element', null],
+    ['empty element', ''],
+    ['invalid JSON', '{"a":'],
+    ['null', 'null'],
+    ['array', JSON.stringify([LIVE])],
+    ['string', JSON.stringify(LIVE)],
+    ['number', '12345678'],
+    ['short version', JSON.stringify({ [slug]: '0123abc' })],
+    ['long version', JSON.stringify({ [slug]: '0123abcde' })],
+    ['uppercase version', JSON.stringify({ [slug]: '0123ABCD' })],
+    ['non-hex version', JSON.stringify({ [slug]: '0123abcg' })],
+    ['trailing newline version', JSON.stringify({ [slug]: `${LIVE}\n` })],
+    ['non-string version', JSON.stringify({ [slug]: 12345678 })],
+  ];
+
+  it('the live version wins, and a slug missing from the element keeps its build-time version', async () => {
+    const baked = cardImageUrl(slug);
+    expect(baked).toMatch(/\?v=[0-9a-f]{8}$/);
+    expect(baked).not.toContain(LIVE);
+    await withPage(JSON.stringify({ [slug]: LIVE }), m => {
+      expect(m.cardImageUrl(slug)).toBe(`/og/${slug}.png?v=${LIVE}`);
+      expect(m.cardImageUrl(otherSlug)).toBe(cardImageUrl(otherSlug));
+      // An explicit map is used as given, and the other lookups keep the build-time map.
+      expect(m.cardImageUrl(slug, { cards: { [slug]: 'ffffffff' }, files: {}, audio: [] })).toBe(`/og/${slug}.png?v=ffffffff`);
+      expect(m.cardImageUrl(slug, { cards: {}, files: {}, audio: [] })).toBe(`/og/${slug}.png`);
+      for (const p of PROJECTS) {
+        const video = p.listing?.video;
+        if (!video) continue;
+        expect(m.assetUrl(video)).toBe(assetUrl(video));
+        expect(m.assetHasAudio(video)).toBe(assetHasAudio(video));
+      }
+    });
+  });
+
+  it.each(MALFORMED)('%s falls back to the build-time version', async (_name, text) => {
+    expect(readInjectedCardVersions(fakeDoc(text))).toEqual({});
+    await withPage(text, m => expect(m.cardImageUrl(slug)).toBe(cardImageUrl(slug)));
+  });
+
+  it('one malformed version does not drop the valid ones, and no document reads as empty', () => {
+    const text = JSON.stringify({ [slug]: LIVE, [otherSlug]: 'nope' });
+    expect(readInjectedCardVersions(fakeDoc(text))).toEqual({ [slug]: LIVE });
+    expect(readInjectedCardVersions(undefined)).toEqual({});
   });
 });
 

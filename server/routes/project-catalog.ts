@@ -9,7 +9,7 @@ import { hashIp } from './tools/_shared.js';
 import { verifyAgentApiKey } from '../services/agent-api-keys.js';
 import { AGENT_OFFERS, formatPrice, type AgentOffer } from '../../shared/agent-offers.js';
 import { availableOffers } from '../services/offer-availability.js';
-import { formatCents, menuPayload, WALLET_TOPUP_CENTS } from '../../shared/bilko-menu.js';
+import { formatCents, menuPayload, WALLET_TOPUP_CENTS, type MenuItem } from '../../shared/bilko-menu.js';
 import { availableMenuPayload, placeMenuOrder } from '../services/menu-orders.js';
 import { getWalletCents } from '../services/wallet.js';
 import { bookFreeHour, freeHourRateOk, listFreeHourSlots } from '../services/free-hour-booking.js';
@@ -103,11 +103,36 @@ export const WALLET_BALANCE_DESCRIPTION =
   `Top-ups: ${topupLinks}; the checkout success page shows the bkk_ key. ` +
   `No key: the tool returns an error naming the checkout link ${TOPUP_URL}.`;
 
-export const ORDER_MENU_ITEM_DESCRIPTION =
-  `Orders one item from list_menu, paid from the Bilko Credits wallet of the bkk_ key owner ("Authorization: Bearer bkk_..."). ` +
-  `Items: ${menuPayload().items.map(i => `${i.id} ${formatCents(i.priceCents)}`).join(', ')}. ` +
-  `Top up at ${topupLinks}; the checkout success page shows the bkk_ key. ` +
-  `No key: the tool returns an error naming the checkout link ${TOPUP_URL}. intake holds the item's intake fields as strings.`;
+/** What the agent-facing copy says about a menu item. */
+export type MenuCopyItem = Pick<MenuItem, 'id' | 'name' | 'priceCents'>;
+
+/** Menu items to advertise now; none when the lookup fails, so the copy never names an item that may not be on sale. */
+export async function onSaleMenuItems(): Promise<readonly MenuCopyItem[]> {
+  try {
+    return (await availableMenuPayload()).items;
+  } catch (err) {
+    console.error('[menu] on-sale items lookup failed:', err instanceof Error ? err.message : err);
+    return [];
+  }
+}
+
+const NO_MENU_ITEMS = 'No menu item is on sale right now.';
+
+function orderMenuItemDescription(items: readonly MenuCopyItem[]): string {
+  const onSale = items.length > 0
+    ? `Items: ${items.map(i => `${i.id} ${formatCents(i.priceCents)}`).join(', ')}.`
+    : NO_MENU_ITEMS;
+  return `Orders one item from list_menu, paid from the Bilko Credits wallet of the bkk_ key owner ("Authorization: Bearer bkk_..."). ` +
+    `${onSale} ` +
+    `Top up at ${topupLinks}; the checkout success page shows the bkk_ key. ` +
+    `No key: the tool returns an error naming the checkout link ${TOPUP_URL}. intake holds the item's intake fields as strings.`;
+}
+
+function listMenuDescription(items: readonly MenuCopyItem[]): string {
+  const onSale = items.length > 0 ? `On sale now: ${items.map(i => i.name).join(', ')}.` : NO_MENU_ITEMS;
+  return `Returns the Bilko credits menu: wallet top-ups and every orderable item (id, price, kind, intake fields). ${onSale} No API key needed. Order with order_menu_item.`;
+}
+
 const ORDER_LIMIT = 20;
 const ORDER_WINDOW_MS = 60_000;
 const orderHits = new Map<string, { count: number; resetAt: number }>();
@@ -146,6 +171,7 @@ export function buildCatalogMcpServer(
     ua?: string;
   },
   listOffers: ListOffers = availableOffers,
+  menuItems: readonly MenuCopyItem[] = menuPayload().items,
 ): McpServer {
   const server = new McpServer({ name: 'bilko-run-projects', version: '1.0.0' });
 
@@ -220,8 +246,7 @@ export function buildCatalogMcpServer(
     'list_menu',
     {
       title: 'List the Bilko credits menu',
-      description:
-        'Returns the Bilko credits menu: wallet top-ups and every orderable item (the Agent Factory Kit) (id, price, kind, intake fields). No API key needed. Order with order_menu_item.',
+      description: listMenuDescription(menuItems),
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -318,7 +343,7 @@ export function buildCatalogMcpServer(
     'order_menu_item',
     {
       title: 'Order a menu item with Bilko Credits',
-      description: ORDER_MENU_ITEM_DESCRIPTION,
+      description: orderMenuItemDescription(menuItems),
       inputSchema: { itemId: z.string().min(1).max(64), intake: z.record(z.string(), z.string()) },
       annotations: { readOnlyHint: false, openWorldHint: false },
     },
@@ -390,6 +415,7 @@ export function registerProjectCatalogRoutes(
       { email, ipHash: hashIp(req.ip), invalidKey, ip: req.ip, sessionId, visitorId, isInternal: internalFlag(req),
         ua: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '' },
       listOffers,
+      await onSaleMenuItems(),
     );
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

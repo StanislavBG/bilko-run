@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import Fastify from 'fastify';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
@@ -12,7 +13,7 @@ vi.mock('../server/services/menu-orders.js', () => ({
 }));
 vi.mock('../server/services/wallet.js', () => ({ getWalletCents: (...a: unknown[]) => getWalletCents(...a) }));
 
-import { buildCatalogMcpServer } from '../server/routes/project-catalog.js';
+import { buildCatalogMcpServer, registerProjectCatalogRoutes } from '../server/routes/project-catalog.js';
 import { menuPayload, MENU_ITEMS, WALLET_TOPUP_CENTS, formatCents } from '../shared/bilko-menu.js';
 
 async function call(
@@ -139,6 +140,64 @@ describe('paid tool descriptions carry prices', () => {
     } finally {
       await client.close();
       await server.close();
+    }
+  });
+});
+
+describe('POST /mcp tools/list names only the menu items on sale', () => {
+  const other = { ...menuPayload().items[0], id: 'other-item', name: 'Other Item', price: '$2', priceCents: 200 };
+
+  async function descriptions() {
+    const app = Fastify();
+    registerProjectCatalogRoutes(app, { listOffers: async () => [] });
+    const res = await app.inject({
+      method: 'POST', url: '/mcp',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+    });
+    await app.close();
+    expect(res.statusCode).toBe(200);
+    const tools = res.json().result.tools as { name: string; description: string }[];
+    for (const t of tools) expect(t.description.length).toBeLessThanOrEqual(1024);
+    const of = (name: string) => tools.find(t => t.name === name)!.description;
+    return { order: of('order_menu_item'), list: of('list_menu') };
+  }
+  function expectNoItems(d: { order: string; list: string }) {
+    for (const text of [d.order, d.list]) {
+      for (const i of MENU_ITEMS) {
+        expect(text).not.toContain(i.id);
+        expect(text).not.toContain(i.name);
+      }
+      expect(text).not.toContain('Agent Factory Kit');
+      expect(text).toContain('No menu item is on sale right now.');
+      expect(text).not.toMatch(/undefined|\(\)|: ?[.,;]|\s[.,;]/);
+    }
+  }
+
+  it('leaves out an item that is not on sale', async () => {
+    availableMenuPayload.mockResolvedValue({ ...menuPayload(), items: [other] });
+    const { order, list } = await descriptions();
+    expect(order).toContain('other-item $2');
+    expect(list).toContain('Other Item');
+    for (const text of [order, list]) {
+      expect(text).not.toContain('agent-factory-kit');
+      expect(text).not.toContain('Agent Factory Kit');
+    }
+  });
+
+  it('reads as complete sentences with no item on sale', async () => {
+    availableMenuPayload.mockResolvedValue({ ...menuPayload(), items: [] });
+    expectNoItems(await descriptions());
+  });
+
+  it('answers 200 with no items named when the menu lookup rejects', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      availableMenuPayload.mockRejectedValue(new Error('db down'));
+      expectNoItems(await descriptions());
+      expect(log).toHaveBeenCalledTimes(1);
+    } finally {
+      log.mockRestore();
     }
   });
 });

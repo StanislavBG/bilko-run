@@ -5,12 +5,12 @@ import { buildCatalogFrom, type CatalogProject } from '../../src/data/projectCat
 import { AGENT_OFFERS, formatPrice, type AgentOffer } from '../../shared/agent-offers.js';
 import { formatCents, MENU_ITEMS, WALLET_TOPUP_CENTS } from '../../shared/bilko-menu.js';
 import { availableOffers } from '../services/offer-availability.js';
-import { catalogProjects, type ListOffers } from './project-catalog.js';
+import { catalogProjects, onSaleMenuItems, type ListOffers, type MenuCopyItem } from './project-catalog.js';
 
 /**
  * /llms.txt (llmstxt.org): what bilko.run is, every public project, every paid
  * offer that can be bought now with price + buy link, and the machine endpoints.
- * Built per request from the available AGENT_OFFERS and the project catalog so it cannot drift.
+ * Built per request from the available AGENT_OFFERS, the menu items on sale and the project catalog so it cannot drift.
  * Each project links to its catalog `url`, the same destination as its /projects card
  * (session-manager → /products/session-manager, external-url → the external site).
  * A public project whose published bundle ships its own llms.txt
@@ -44,18 +44,33 @@ export const MCP_TOOLS = [
 const TOPUP_URLS = WALLET_TOPUP_CENTS.map(c => `${SITE}/buy/credits-${c / 100}`);
 
 /** Paid MCP tools with prices from the shared offer/menu data (never literals). */
-function paidMcpToolsLine(): string {
+function paidMcpToolsLine(menuItems: readonly MenuCopyItem[]): string {
   const roast = AGENT_OFFERS.find(o => o.id === 'pageroast-credit-1');
   if (!roast) throw new Error('pageroast-credit-1 offer missing from shared/agent-offers.ts');
   const roastPrice = `${formatCents(roast.amountCents)} per audit`;
-  const items = MENU_ITEMS.map(i => `${i.id} ${formatCents(i.priceCents)}`).join(', ');
-  return ` Paid tools: roast_page costs ${roastPrice} (paid with a PageRoast credit or Bilko Credits); order_menu_item sells each menu item at its price (${items}), paid with Bilko Credits. Pay with a bkk_ key: buy credits at ${TOPUP_URLS.join(', ')}; the success page shows the key.`;
+  const order = menuItems.length > 0
+    ? `order_menu_item sells each menu item at its price (${menuItems.map(i => `${i.id} ${formatCents(i.priceCents)}`).join(', ')}), paid with Bilko Credits.`
+    : 'order_menu_item sells menu items for Bilko Credits, but no menu item is on sale right now.';
+  return ` Paid tools: roast_page costs ${roastPrice} (paid with a PageRoast credit or Bilko Credits); ${order} Pay with a bkk_ key: buy credits at ${TOPUP_URLS.join(', ')}; the success page shows the key.`;
+}
+
+/** The '- [Menu]' line: what credits buy on the menu now, and how to order it. */
+function menuLine(menuItems: readonly MenuCopyItem[]): string {
+  const hasItems = menuItems.length > 0;
+  const returns = hasItems
+    ? `the menu items on sale, priced in credits: ${menuItems.map(i => i.name).join(', ')}.`
+    : 'the credits menu. No menu item is on sale right now.';
+  const order = hasItems
+    ? `, then spend credits on a menu item with POST ${SITE}/api/menu/<itemId>/order or the order_menu_item tool`
+    : '';
+  return `- [Menu](${SITE}/api/menu): GET ${SITE}/api/menu returns ${returns} Credits also pay for bilko.run tools such as roast_page. Top up at ${TOPUP_URLS.join(', ')} (the success page shows a bkk_ key)${order}. Check the balance with GET ${SITE}/api/wallet.`;
 }
 
 export function buildLlmsTxt(
   offers: readonly AgentOffer[] = AGENT_OFFERS,
   hasProjectLlmsTxt: (slug: string) => boolean = () => false,
   projectsSource: readonly CatalogProject[] = catalogProjects(),
+  menuItems: readonly MenuCopyItem[] = MENU_ITEMS,
 ): string {
   const buy = offers.map(
     o => `- [${o.name} — ${formatPrice(o)}](${o.buyUrl}): ${oneLine(o.summary)} ${oneLine(o.whatYouGet)}`,
@@ -84,9 +99,9 @@ export function buildLlmsTxt(
     ...(guides.length > 0 ? ['## Project guides', '', ...guides, ''] : []),
     '## For agents',
     '',
-    `- [MCP endpoint](${SITE}/mcp): POST ${SITE}/mcp, a streamable HTTP MCP server with tools ${MCP_TOOLS.join(', ')}. list_projects, get_project, list_offers, list_menu, list_free_hour_times and book_free_hour need no key; wallet_balance, order_menu_item and roast_page need a bkk_ key sent as "Authorization: Bearer bkk_...".${paidMcpToolsLine()}`,
+    `- [MCP endpoint](${SITE}/mcp): POST ${SITE}/mcp, a streamable HTTP MCP server with tools ${MCP_TOOLS.join(', ')}. list_projects, get_project, list_offers, list_menu, list_free_hour_times and book_free_hour need no key; wallet_balance, order_menu_item and roast_page need a bkk_ key sent as "Authorization: Bearer bkk_...".${paidMcpToolsLine(menuItems)}`,
     '- [MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers?search=run.bilko/bilko): this MCP server is listed in the official MCP Registry as run.bilko/bilko.',
-    `- [Menu](${SITE}/api/menu): GET ${SITE}/api/menu returns the Bilko Agent Factory Kit priced in credits (the only item credits buy there). Credits also pay for bilko.run tools such as roast_page. Top up at ${TOPUP_URLS.join(', ')} (the success page shows a bkk_ key), then spend credits on the kit with POST ${SITE}/api/menu/<itemId>/order or the order_menu_item tool. Check the balance with GET ${SITE}/api/wallet.`,
+    menuLine(menuItems),
     `- [Free hour](${SITE}/book): an agent can book a free one-hour conversation with Bilko for a person via the MCP tools list_free_hour_times and book_free_hour (no key needed), or the person can book at ${SITE}/book.`,
     `- [Project catalog](${SITE}/api/projects): GET ${SITE}/api/projects returns every public project as JSON.`,
     `- [Offers](${SITE}/api/offers): GET ${SITE}/api/offers returns every paid offer as JSON, each with a buyUrl to open in a browser to pay via Stripe Checkout. To check a buyUrl without opening a checkout, send HEAD or add ?dryRun=1.`,
@@ -106,7 +121,7 @@ export function registerAgentStorefrontRoutes(
     reply
       .header('Content-Type', 'text/plain; charset=utf-8')
       .header('Cache-Control', CACHE_CONTROL);
-    return buildLlmsTxt(await listOffers(), hasProjectLlmsTxt);
+    return buildLlmsTxt(await listOffers(), hasProjectLlmsTxt, undefined, await onSaleMenuItems());
   });
   app.get('/.well-known/mcp-registry-auth', async (_req, reply) => {
     reply

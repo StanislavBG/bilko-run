@@ -1,14 +1,22 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Fastify from 'fastify';
+
+// The test DB stores no release zip, so the real availableMenuPayload() would list nothing.
+const availableMenuPayload = vi.hoisted(() => vi.fn());
+vi.mock('../server/services/menu-orders.js', async (orig) => ({
+  ...(await orig<typeof import('../server/services/menu-orders.js')>()),
+  availableMenuPayload,
+}));
+
 import { buildCatalogMcpServer } from '../server/routes/project-catalog.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildLlmsTxt, MCP_REGISTRY_AUTH, registerAgentStorefrontRoutes } from '../server/routes/agent-storefront.js';
 import { AGENT_OFFERS, formatPrice } from '../shared/agent-offers.js';
-import { formatCents, MENU_ITEMS, WALLET_TOPUP_CENTS } from '../shared/bilko-menu.js';
+import { formatCents, MENU_ITEMS, menuPayload, WALLET_TOPUP_CENTS } from '../shared/bilko-menu.js';
 import { buildCatalog, catalogProjectsOf } from '../src/data/projectCatalog.js';
 import type { RegistryProject } from '../mcp-host-server/src/contract/registry.js';
 import { initDb } from '../server/db.js';
@@ -19,6 +27,11 @@ import { putProject, deleteProject } from '../server/services/registry-db.js';
 beforeAll(async () => {
   await initDb();
   await initRegistry();
+});
+
+beforeEach(() => {
+  availableMenuPayload.mockReset();
+  availableMenuPayload.mockImplementation(async () => menuPayload());
 });
 
 describe('GET /llms.txt', () => {
@@ -103,6 +116,74 @@ describe('GET /llms.txt', () => {
     expect(line).not.toContain('$');
     const buy = body.split('## Buy')[1].split('## Projects')[0];
     expect(buy).not.toContain('free one-hour conversation');
+  });
+});
+
+describe('/llms.txt names only the menu items on sale', () => {
+  const other = { ...menuPayload().items[0], id: 'other-item', name: 'Other Item', price: '$2', priceCents: 200 };
+
+  async function menuCopy() {
+    const app = Fastify();
+    registerAgentStorefrontRoutes(app, { listOffers: async () => AGENT_OFFERS });
+    const res = await app.inject({ method: 'GET', url: '/llms.txt' });
+    await app.close();
+    expect(res.statusCode).toBe(200);
+    return linesOf(res.body);
+  }
+  function linesOf(body: string) {
+    const lines = body.split('\n');
+    return {
+      mcp: lines.find(l => l.startsWith('- [MCP endpoint]'))!,
+      menu: lines.find(l => l.startsWith('- [Menu]'))!,
+    };
+  }
+  function expectNoItems({ mcp, menu }: { mcp: string; menu: string }) {
+    for (const line of [mcp, menu]) {
+      for (const i of MENU_ITEMS) {
+        expect(line).not.toContain(i.id);
+        expect(line).not.toContain(i.name);
+      }
+      expect(line).toMatch(/no menu item is on sale right now\./i);
+      expect(line).not.toMatch(/undefined|\(\)|: ?[.,;]|\s[.,;]/);
+      expect(line).toMatch(/\.$/);
+    }
+    expect(mcp).toContain('roast_page costs');
+    expect(menu).toContain('Credits also pay for bilko.run tools');
+  }
+
+  it('the route leaves out an item that is not on sale', async () => {
+    availableMenuPayload.mockResolvedValue({ ...menuPayload(), items: [other] });
+    const { mcp, menu } = await menuCopy();
+    expect(mcp).toContain('other-item $2');
+    expect(menu).toContain('Other Item');
+    for (const line of [mcp, menu]) {
+      expect(line).not.toContain('agent-factory-kit');
+      expect(line).not.toContain('Agent Factory Kit');
+    }
+  });
+
+  it('reads as complete sentences with no item on sale', async () => {
+    availableMenuPayload.mockResolvedValue({ ...menuPayload(), items: [] });
+    expectNoItems(await menuCopy());
+  });
+
+  it('answers 200 with no items named when the menu lookup rejects', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      availableMenuPayload.mockRejectedValue(new Error('db down'));
+      expectNoItems(await menuCopy());
+      expect(log).toHaveBeenCalledTimes(1);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('buildLlmsTxt defaults to every menu item', () => {
+    const { mcp, menu } = linesOf(buildLlmsTxt());
+    for (const i of MENU_ITEMS) {
+      expect(mcp).toContain(`${i.id} ${formatCents(i.priceCents)}`);
+      expect(menu).toContain(i.name);
+    }
   });
 });
 

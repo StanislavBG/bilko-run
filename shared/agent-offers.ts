@@ -141,7 +141,7 @@ const WALLET_OFFERS: readonly AgentOffer[] = WALLET_TOPUP_CENTS.map((cents) => {
   return {
     id,
     name: `Bilko Credits (${formatCents(cents)})`,
-    summary: `A ${formatCents(cents)} Bilko Credits wallet top-up, spent on bilko.run tools and the Agent Factory Kit.`,
+    summary: `A ${formatCents(cents)} Bilko Credits wallet top-up, spent on bilko.run tools and downloads.`,
     whatYouGet: `${formatCents(cents)} of Bilko Credits and a bkk_ agent API key to spend them.`,
     amountCents: cents,
     currency: 'usd',

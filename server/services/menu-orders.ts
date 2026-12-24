@@ -1,4 +1,4 @@
-// Bilko menu orders: wallet-paid, the kit download is granted at once.
+// Bilko menu orders: wallet-paid, the download is granted at once.
 import { randomUUID } from 'node:crypto';
 import { dbAll, dbGet, dbRun } from '../db.js';
 import { menuItemById, menuPayload, parseMenuIntake, type MenuItem } from '../../shared/bilko-menu.js';

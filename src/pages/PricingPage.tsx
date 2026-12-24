@@ -94,7 +94,7 @@ function WalletSection({ menu }: { menu: MenuPayload | null }) {
           </p>
         )}
         <p className="mt-2 text-sm text-warm-500">
-          Top up, then spend credits on bilko.run tools and the Agent Factory Kit. Credits never expire; some countries get bonus credits at checkout.
+          Top up, then spend credits on bilko.run tools and downloads. Credits never expire; some countries get bonus credits at checkout.
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-3">
           {(menu?.topups ?? []).map(t =>
@@ -116,11 +116,14 @@ function WalletSection({ menu }: { menu: MenuPayload | null }) {
 }
 
 function MenuSection({ menu, menuError }: { menu: MenuPayload | null; menuError: boolean }) {
+  const hasItems = (menu?.items.length ?? 0) > 0;
   return (
     <section className="max-w-3xl mx-auto px-6 pb-16 md:pb-20">
       <h2 className="text-display-md text-warm-900 text-center mb-2">Buy with credits</h2>
       <p className="text-sm text-warm-500 text-center mb-8">
-        The downloads below can be bought with credits. Credits also run the AI tools on bilko.run.
+        {hasItems
+          ? 'The downloads below can be bought with credits. Credits also run the AI tools on bilko.run.'
+          : 'Credits run the AI tools on bilko.run.'}
       </p>
       {menuError && <p role="alert" className="text-center text-sm text-warm-500">This didn't load. Refresh and try again.</p>}
       {!menu && !menuError && <p className="text-center text-sm text-warm-400">Loading…</p>}
@@ -272,7 +275,7 @@ export function PricingPage() {
           No subscriptions. No BS.
         </h1>
         <p className="mt-5 text-lg text-warm-500 leading-relaxed">
-          Bilko Credits: top up a few dollars, spend them on bilko.run tools and the Agent Factory Kit.
+          Bilko Credits: top up a few dollars, spend them on bilko.run tools and downloads.
         </p>
         <p className="mt-2 text-sm text-warm-400">
           Credits never expire. Some countries get bonus credits at checkout.

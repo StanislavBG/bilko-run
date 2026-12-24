@@ -94,7 +94,10 @@ describe('agent offers', () => {
       'bilko-hour', 'launch-kit', 'agent-factory-kit', 'hatch-planner', 'git-viewer', 'pageroast-credits-7', 'pageroast-credit-1',
       'credits-3', 'credits-5', 'credits-10',
     ]);
-    expect(offerById('credits-5')!.summary).toBe('A $5 Bilko Credits wallet top-up, spent on bilko.run tools and the Agent Factory Kit.');
+    expect(offerById('credits-5')!.summary).toBe('A $5 Bilko Credits wallet top-up, spent on bilko.run tools and downloads.');
+    const topups = AGENT_OFFERS.filter((o) => o.id.startsWith('credits-'));
+    expect(topups).toHaveLength(WALLET_TOPUP_CENTS.length);
+    for (const o of topups) expect(o.summary).not.toMatch(/agent factory kit|hatch/i);
     expect(offerById('credits-5')!.whatYouGet).toBe('$5 of Bilko Credits and a bkk_ agent API key to spend them.');
     for (const id of ['ask-bilko', 'claude-md-review', 'prd-review', 'agent-postmortem', 'repo-audit', 'live-call']) expect(offerById(id)).toBeUndefined();
     expect(offerById('agent-factory-kit')!.whatYouGet).toMatch(/\$3 of Bilko Credits/);

@@ -810,7 +810,7 @@ export const MIGRATIONS = [
     PRIMARY KEY (app, email)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_room_table_seats_table ON room_table_seats(table_id)`,
-  // Menu orders: one row per credit-bought item (the Agent Factory Kit). created_day is 'YYYY-MM-DD' in America/Los_Angeles.
+  // Menu orders: one row per credit-bought download. created_day is 'YYYY-MM-DD' in America/Los_Angeles.
   `CREATE TABLE IF NOT EXISTS menu_orders (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     ref            TEXT NOT NULL UNIQUE,

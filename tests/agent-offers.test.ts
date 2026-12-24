@@ -12,7 +12,7 @@ describe('agent offers', () => {
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) expect(id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
     expect(ids).toEqual([
-      'bilko-hour', 'launch-kit', 'agent-factory-kit', 'git-viewer', 'pageroast-credits-7', 'pageroast-credit-1',
+      'bilko-hour', 'launch-kit', 'agent-factory-kit', 'hatch-planner', 'git-viewer', 'pageroast-credits-7', 'pageroast-credit-1',
       'credits-3', 'credits-5', 'credits-10',
     ]);
   });
@@ -53,6 +53,17 @@ describe('agent offers', () => {
     expect(offerById('git-viewer')!.whatYouGet).toMatch(/same email/i);
   });
 
+  it('sells the hatch planner once for $3 from its page', () => {
+    expect(offerById('hatch-planner')).toMatchObject({
+      amountCents: 300,
+      billing: 'one_time',
+      pageUrl: 'https://bilko.run/projects/hatch-day/hatch-planner/',
+      buyUrl: 'https://bilko.run/buy/hatch-planner',
+      source: { kind: 'web_product', slug: 'hatch-planner' },
+      agentKey: false,
+    });
+  });
+
   it('lists the agent factory kit with honest copy', () => {
     const o = offerById('agent-factory-kit')!;
     expect(o.source).toEqual({ kind: 'web_product', slug: 'agent-factory-kit' });
@@ -80,7 +91,7 @@ describe('agent offers', () => {
     }
     for (const o of AGENT_OFFERS) expect(o.payWith).toBe('stripe');
     expect(AGENT_OFFERS.map((o) => o.id)).toEqual([
-      'bilko-hour', 'launch-kit', 'agent-factory-kit', 'git-viewer', 'pageroast-credits-7', 'pageroast-credit-1',
+      'bilko-hour', 'launch-kit', 'agent-factory-kit', 'hatch-planner', 'git-viewer', 'pageroast-credits-7', 'pageroast-credit-1',
       'credits-3', 'credits-5', 'credits-10',
     ]);
     expect(offerById('credits-5')!.summary).toBe('A $5 Bilko Credits wallet top-up, spent on bilko.run tools and the Agent Factory Kit.');

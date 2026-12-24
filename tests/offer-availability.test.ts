@@ -120,6 +120,34 @@ describe('offers are listed only when they can be bought and delivered', () => {
     expect(sessionsCreate).toHaveBeenCalledTimes(1);
     await a.close();
   });
+
+  describe('hatch-planner, declared with release null', () => {
+    it('is absent from /api/offers, /llms.txt and /mcp list_offers', async () => {
+      expect(WEB_PRODUCTS.find((p) => p.slug === 'hatch-planner')).toMatchObject({ release: null });
+      const a = await app();
+      const viaApi = (await a.inject({ method: 'GET', url: '/api/offers' })).json().offers.map((o: { id: string }) => o.id);
+      const llms = (await a.inject({ method: 'GET', url: '/llms.txt' })).body;
+      for (const ids of [viaApi, await listOffersViaMcp(a)]) {
+        expect(ids).toContain('launch-kit');
+        expect(ids).not.toContain('hatch-planner');
+      }
+      expect(llms).toContain('https://bilko.run/buy/launch-kit');
+      expect(llms).not.toContain('hatch-planner');
+      await a.close();
+    });
+
+    it.each([
+      ['GET', '/buy/hatch-planner'],
+      ['POST', '/buy/hatch-planner'],
+      ['HEAD', '/buy/hatch-planner?dryRun=1'],
+    ] as const)('%s %s answers 503 and creates no Stripe session', async (method, url) => {
+      const a = await app();
+      const res = await a.inject({ method, url, headers: { 'user-agent': HUMAN_UA }, remoteAddress: `10.7.0.${++ip}` });
+      expect(res.statusCode).toBe(503);
+      expect(sessionsCreate).not.toHaveBeenCalled();
+      await a.close();
+    });
+  });
 });
 
 describe('isOfferAvailable: price requirement by billing', () => {

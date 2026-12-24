@@ -81,6 +81,20 @@ const BASE_OFFERS: readonly Omit<AgentOffer, 'payWith'>[] = [
     agentKey: false,
   },
   {
+    id: 'hatch-planner',
+    name: 'Printable Hatch Planner',
+    summary: 'Printable egg incubation pages for people who hatch at home, sold as a one-time purchase.',
+    whatYouGet:
+      'One zip download after checkout: printable PDF planner pages for each species, a candling log and a hatch-rate sheet, in Letter and A4. It can also be bought for $3 of Bilko Credits.',
+    amountCents: 300,
+    currency: 'usd',
+    billing: 'one_time',
+    pageUrl: `${SITE}/projects/hatch-day/hatch-planner/`,
+    buyUrl: buy('hatch-planner'),
+    source: { kind: 'web_product', slug: 'hatch-planner' },
+    agentKey: false,
+  },
+  {
     id: 'git-viewer',
     name: 'Git Viewer Portfolio',
     summary: 'A hosted, auto-refreshed portfolio page built from your GitHub activity.',

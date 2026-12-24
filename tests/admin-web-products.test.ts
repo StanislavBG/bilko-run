@@ -147,6 +147,17 @@ describe('GET /api/admin/web-products', () => {
     expect(body.excludeSelf).toBe(true);
   });
 
+  it('counts live hatch-planner orders in its catalog entry, never test-mode ones', async () => {
+    const order = (id: string) =>
+      dbRun('INSERT INTO web_product_orders (checkout_session_id, slug, email, amount_total, currency, payment_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        id, 'hatch-planner', 'b@t.dev', 300, 'usd', 'paid', ms(0.5));
+    await order('cs_live_hatchplanner1');
+    await order('cs_test_hatchplanner1');
+    const res = await catalogApp.inject({ method: 'GET', url: '/api/admin/web-products?days=7' });
+    const p = res.json().products.find((e: { slug: string }) => e.slug === 'hatch-planner');
+    expect(p).toMatchObject({ orders: 1, revenueCents: 300 });
+  });
+
   it('exclude_self=0 counts owner views and checkout starts, but never test-mode orders', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/admin/web-products?days=7&exclude_self=0' });
     const p = res.json().products[0];

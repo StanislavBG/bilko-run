@@ -45,13 +45,28 @@ const list = [demo, other];
 describe('catalog constants', () => {
   it('has the 5 MiB cap and a valid catalog', () => {
     expect(MAX_RELEASE_BYTES).toBe(5 * 1024 * 1024);
-    expect(WEB_PRODUCTS).toHaveLength(3);
+    expect(WEB_PRODUCTS).toHaveLength(4);
     expect(validateWebProducts(WEB_PRODUCTS)).toEqual([]);
   });
 
   it('declares the launch-kit product', () => {
     expect(webProductBySlug('launch-kit')?.productKey).toBe('wp_launch_kit');
     expect(validateWebProducts(WEB_PRODUCTS)).toEqual([]);
+  });
+
+  it('declares the hatch-planner product at $3 with no committed price id', () => {
+    const p = webProductBySlug('hatch-planner')!;
+    expect(p).toMatchObject({
+      name: 'Printable Hatch Planner',
+      productKey: 'wp_hatch_planner',
+      priceEnvVar: 'STRIPE_PRICE_WP_HATCH_PLANNER',
+      amountCents: 300,
+      displayPrice: '$3',
+      downloadLimit: 20,
+      pageSlug: 'hatch-day/hatch-planner',
+    });
+    expect(p.defaultPriceId).toBeUndefined();
+    expect(isWebProductPriced(p, {})).toBe(true);
   });
 });
 

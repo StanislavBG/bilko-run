@@ -106,6 +106,17 @@ export const WEB_PRODUCTS: readonly WebProduct[] = [
     },
   },
   {
+    slug: 'hatch-planner',
+    name: 'Printable Hatch Planner',
+    productKey: 'wp_hatch_planner',
+    priceEnvVar: 'STRIPE_PRICE_WP_HATCH_PLANNER',
+    amountCents: 300,
+    displayPrice: '$3',
+    downloadLimit: 20,
+    release: null,
+    pageSlug: 'hatch-day/hatch-planner',
+  },
+  {
     slug: 'bilko-hour',
     name: 'Bilko hour',
     productKey: 'wp_bilko_hour',

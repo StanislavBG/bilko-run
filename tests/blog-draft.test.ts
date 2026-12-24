@@ -6,6 +6,9 @@ import type { AddressInfo } from 'node:net';
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { JSON_SCHEMA, load as loadYaml } from 'js-yaml';
+import { ReplyError, loadCategories, parseReply } from '../scripts/blog-draft-gather';
+import { CONFIG_REL } from '../scripts/blog-subjects';
 
 // Runs scripts/blog-draft.sh with fake claude/npx/pnpm stubs on a minimal PATH.
 // Never calls the network or the real claude.
@@ -21,6 +24,8 @@ const draftsParentWritable = (() => {
     return false;
   }
 })();
+// Read here without loadCategories, so the tests do not check the loader against itself.
+const CATEGORIES = (loadYaml(readFileSync(join(ROOT, CONFIG_REL), 'utf8'), { schema: JSON_SCHEMA }) as { categories: string[] }).categories;
 const SLOT = '2026-10-13T16:00:00Z';
 // Burrow's draft context: the public set and the posts already covered.
 const CONTEXT = {
@@ -54,7 +59,7 @@ if (mode === 'touch-drafts') { fs.mkdirSync(env.FAKE_DRAFTS, { recursive: true }
 if (mode === 'touch-content') fs.writeFileSync(env.FAKE_ROOT + '/content/blog/zz-rogue.md', 'x');
 const draft = (project, extra) => JSON.stringify(Object.assign({
   status: 'drafted', slug: 'shipped-it', title: 'We shipped it', excerpt: 'A "short" note.',
-  category: 'Product Update', project, body: 'Body text.',
+  category: 'product', project, body: 'Body text.',
   images: [{ file: 'public-one-home.jpg', alt: 'The home page', caption: 'Home' }],
 }, extra || {}));
 const text = {
@@ -62,7 +67,8 @@ const text = {
   fenced: '\\x60\\x60\\x60json\\n' + draft('public-one') + '\\n\\x60\\x60\\x60',
   nonpublic: draft('admin-only', { images: [] }),
   newslug: draft('public-one', { slug: 'other-slug' }),
-  newcategory: draft('public-one', { category: 'Deep Dive' }),
+  newcategory: draft('public-one', { category: 'deep-dive' }),
+  badcategory: draft('public-one', { category: 'Product Update' }),
   noimage: draft('public-one', { images: [] }),
   keepref: draft('public-one', { images: [], body: 'Body text.\\n\\n![Home](/blog-images/shipped-it/public-one-home.jpg)' }),
   badslug: draft('public-one', { slug: 'Bad Slug' }),
@@ -118,6 +124,9 @@ describe('blog-draft.sh', () => {
     writeFileSync(join(tmp, 'context.json'), JSON.stringify(CONTEXT));
     writeFileSync(join(fake, 'pnpm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   });
+  // spawnSync blocks the event loop. Without a turn between tests, vitest's worker never reads its
+  // RPC replies and fails the run after 60 s (Timeout calling "onTaskUpdate").
+  afterEach(() => new Promise<void>((done) => { setImmediate(done); }));
   afterEach(() => {
     rmSync(tmp, { recursive: true, force: true });
     rmSync(join(ROOT, 'content/blog/zz-rogue.md'), { force: true });
@@ -201,7 +210,7 @@ describe('blog-draft.sh', () => {
 
   it('SM ok: one no-tool Task with the gathered scan input; claude is never launched', async () => {
     const tasks = await fakeSm({ status: 200, body: { taskId: 't1', status: 'ok', exitCode: 0, stdout: envelope({
-      status: 'drafted', slug: 'shipped-it', title: 'We shipped it', excerpt: 'A note.', category: 'Product Update',
+      status: 'drafted', slug: 'shipped-it', title: 'We shipped it', excerpt: 'A note.', category: 'product',
       project: 'public-one', body: 'Body text.', images: [{ file: 'public-one-home.jpg', alt: 'Home', caption: 'Home' }],
     }) } });
     const r = await runAsync('drafted');
@@ -250,7 +259,7 @@ describe('blog-draft.sh', () => {
       slug: 'shipped-it',
       title: 'We shipped it',
       excerpt: 'A "short" note.',
-      category: 'Product Update',
+      category: 'product',
       project: 'public-one',
     });
     expect(existsSync(join(out, 'post.md'))).toBe(true);
@@ -334,12 +343,31 @@ describe('blog-draft.sh', () => {
     expect(briefed.slice(0, start) + briefed.slice(end)).toBe(plain);
   });
 
+  it('bp_draft_prompt: the example reply uses a category from blog.config.yaml', () => {
+    const gatherFile = join(tmp, 'gather.json');
+    writeFileSync(gatherFile, '{"subjects":[]}');
+    const r = spawnSync('bash', ['-c', 'source "$1" && bp_draft_prompt "$2" "$3" 2026-10-13T15:00:00Z "{}"', '_',
+      join(ROOT, 'scripts/blog-pipeline-lib.sh'), gatherFile, SLOT], { encoding: 'utf8' });
+    expect(r.status).toBe(0);
+    const example = r.stdout.split('\n').find((l) => l.startsWith('Drafted: {')) ?? '';
+    expect(CATEGORIES).toContain(JSON.parse(example.slice('Drafted: '.length)).category);
+  });
+
   it('off-candidate subject: refused after the call, no post.md', () => {
     const r = run('nonpublic');
     expect(r.status).toBe(1);
     expect(result().status).toBe('error');
     expect(result().error).toContain('subject refused: admin-only is not one of the candidates');
     expect(result().slug).toBeUndefined();
+    expect(existsSync(join(out, 'post.md'))).toBe(false);
+  });
+
+  it('a category outside blog.config.yaml: error naming it, no post.md', () => {
+    const r = run('badcategory');
+    expect(r.status).not.toBe(0);
+    expect(result().status).toBe('error');
+    expect(result().error).toContain('Product Update');
+    expect(result().error).toContain(CATEGORIES.join(', '));
     expect(existsSync(join(out, 'post.md'))).toBe(false);
   });
 
@@ -484,5 +512,51 @@ describe('blog-draft.sh', () => {
     const r = run('drafted', args);
     expect(r.status).toBe(2);
     expect(r.stderr).toContain('usage: bash scripts/blog-draft.sh');
+  });
+});
+
+describe('blog-draft-gather.ts categories', () => {
+  const reply = (category: string) => JSON.stringify({
+    status: 'drafted', slug: 'shipped-it', title: 'T', excerpt: 'E', category, project: 'public-one', body: 'Body.',
+  });
+
+  it('parseReply accepts every listed category', () => {
+    expect(CATEGORIES.length).toBeGreaterThan(0);
+    for (const c of CATEGORIES) expect(parseReply(reply(c), CATEGORIES)).toMatchObject({ status: 'drafted', category: c });
+  });
+
+  it.each(['Product Update', 'Product'])('parseReply refuses %s, naming it and the allowed list', (category) => {
+    const parse = () => parseReply(reply(category), ['product', 'lessons']);
+    expect(parse).toThrow(ReplyError);
+    expect(parse).toThrow(`'${category}' is not one of: product, lessons`);
+  });
+
+  describe('loadCategories', () => {
+    let dir: string;
+    beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'blog-config-')); });
+    afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+
+    it('reads the real config', () => {
+      expect(loadCategories(join(ROOT, CONFIG_REL))).toEqual(CATEGORIES);
+    });
+
+    it('names a file it cannot read', () => {
+      const file = join(dir, 'missing.yaml');
+      expect(() => loadCategories(file)).toThrow(`cannot read ${file}`);
+    });
+
+    it.each([
+      ['invalid YAML', 'categories: [product', 'is not valid YAML'],
+      ['an empty file', '', 'non-empty list'],
+      ['no categories key', 'rotation: {}', 'non-empty list'],
+      ['an empty list', 'categories: []', 'non-empty list'],
+      ['a plain string', 'categories: product', 'non-empty list'],
+      ['a non-string entry', 'categories: [product, 3]', 'non-empty list'],
+    ])('refuses %s', (_n, yaml, message) => {
+      const file = join(dir, 'blog.config.yaml');
+      writeFileSync(file, yaml);
+      expect(() => loadCategories(file)).toThrow(message);
+      expect(() => loadCategories(file)).toThrow(file);
+    });
   });
 });

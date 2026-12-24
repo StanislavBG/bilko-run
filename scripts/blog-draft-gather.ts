@@ -8,16 +8,18 @@
  *     (scripts/blog-video-capture.ts). Writes <dir>/gather.json and <dir>/shots/<slug>-home.jpg.
  *     A gh or capture failure is recorded as a note, never fatal.
  *   apply --reply <stdout file> --subjects <plan.json> --gather <dir> --out <out dir>
- *     Parses the model's JSON reply and, for a draft, writes <out>/post.md, <out>/images/*.jpg and
- *     <out>/artifacts/draft-meta.json. Exit 0 drafted, 3 skipped (reason on stdout),
+ *     Parses the model's JSON reply (its category must be listed in blog.config.yaml) and, for a
+ *     draft, writes <out>/post.md, <out>/images/*.jpg and <out>/artifacts/draft-meta.json. Exit 0 drafted, 3 skipped (reason on stdout),
  *     1 error (message on stdout), 2 bad arguments.
  */
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Candidate, SubjectPlan } from './blog-subjects.js';
+import { JSON_SCHEMA, load as loadYaml } from 'js-yaml';
+import { CONFIG_REL, type Candidate, type SubjectPlan } from './blog-subjects.js';
 
+const DEFAULT_CONFIG = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', CONFIG_REL);
 const MAX_SUBJECTS = 3;
 const MAX_COMMITS = 25;
 const MAX_FILES = 40;
@@ -235,7 +237,28 @@ const line = (v: unknown, key: string, max = 300): string => {
   return s;
 };
 
-export function parseReply(text: string): Reply {
+/** The `categories:` list of blog.config.yaml: the only categories a post may use. */
+export function loadCategories(configPath: string): string[] {
+  let text: string;
+  try {
+    text = readFileSync(configPath, 'utf8');
+  } catch (e) {
+    throw new Error(`cannot read ${configPath}: ${(e as Error).message}`);
+  }
+  let config: unknown;
+  try {
+    config = loadYaml(text, { schema: JSON_SCHEMA });
+  } catch (e) {
+    throw new Error(`${configPath} is not valid YAML: ${(e as Error).message}`);
+  }
+  const list: unknown = isObj(config) ? config.categories : undefined;
+  if (!Array.isArray(list) || list.length === 0 || !list.every((c): c is string => typeof c === 'string' && c.trim() !== '')) {
+    throw new Error(`${configPath}: categories must be a non-empty list of names`);
+  }
+  return list;
+}
+
+export function parseReply(text: string, categories: readonly string[]): Reply {
   const unfenced = text.replace(/^\s*```(?:json)?\s*\n/, '').replace(/\n```\s*$/, '');
   const start = unfenced.indexOf('{');
   const end = unfenced.lastIndexOf('}');
@@ -260,12 +283,14 @@ export function parseReply(text: string): Reply {
     if (!IMAGE_RE.test(file)) throw new ReplyError(`reply images[${i}].file '${file}' is not a <name>.jpg`);
     return { file, alt: line(im.alt, `images[${i}].alt`), caption: typeof im.caption === 'string' ? im.caption.replace(/\s+/g, ' ').trim() : '' };
   });
+  const category = line(raw.category, 'category', 60);
+  if (!categories.includes(category)) throw new ReplyError(`reply category '${category}' is not one of: ${categories.join(', ')}`);
   return {
     status: 'drafted',
     slug,
     title: line(raw.title, 'title', 200),
     excerpt: line(raw.excerpt, 'excerpt', 400),
-    category: line(raw.category, 'category', 60),
+    category,
     project: line(raw.project, 'project', 80),
     body: raw.body.replace(/\r\n/g, '\n').trim(),
     images,
@@ -319,7 +344,7 @@ export function writeDraft(reply: DraftReply, gathered: GatherResult, gatherDir:
 }
 
 export function apply(opts: { replyFile: string; plan: SubjectPlan; gatherDir: string; out: string }): Reply {
-  const reply = parseReply(replyText(readFileSync(opts.replyFile, 'utf8')));
+  const reply = parseReply(replyText(readFileSync(opts.replyFile, 'utf8')), loadCategories(DEFAULT_CONFIG));
   if (reply.status === 'skipped') return reply;
   checkSubject(reply.project, opts.plan);
   if (!SLUG_RE.test(reply.project)) throw new ReplyError(`subject refused: bad project slug ${reply.project}`);

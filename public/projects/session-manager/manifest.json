@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "slug": "session-manager",
   "version": "0.1.0",
-  "builtAt": "2026-12-24T01:30:09.650Z",
-  "gitSha": "878b8837c",
-  "gitBranch": "release/0.162.1",
+  "builtAt": "2026-12-24T15:32:42.893Z",
+  "gitSha": "d125ecab3",
+  "gitBranch": "HEAD",
   "hostKit": {
     "version": "0.0.0"
   },

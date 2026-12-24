@@ -9,6 +9,7 @@ let dir: string;
 
 function write(name: string, body: string): string {
   const file = path.join(dir, name);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, body);
   return file;
 }
@@ -16,6 +17,11 @@ function write(name: string, body: string): string {
 function run(...files: string[]) {
   const r = spawnSync('bash', [scriptPath, ...files], { encoding: 'utf8' });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+
+/** `n` newline-terminated lines: `head` first, then filler. */
+function lines(n: number, ...head: string[]): string {
+  return [...head, ...Array<string>(n - head.length).fill('Fact.')].join('\n') + '\n';
 }
 
 beforeAll(() => {
@@ -106,6 +112,72 @@ describe('docs-guard.sh', () => {
       `${a}:1: date: 2026-01-01`,
       `${a}:2: prd: PRD 123`,
     ]);
+  });
+
+  it('requires a contents list above 100 lines', () => {
+    const bad = write('contents-bad.md', lines(101, '# Doc', '## Contents list'));
+    const badRun = run(bad);
+    expect(badRun.stdout).toBe(`${bad}:1: contents: 101 lines without a ## Contents list\n`);
+    expect(badRun.status).toBe(1);
+
+    const ok = write('contents-ok.md', lines(101, '# Doc', '', '## Contents'));
+    expect(run(ok).status).toBe(0);
+
+    const edge = write('contents-edge.md', lines(100, '# Doc'));
+    expect(run(edge).status).toBe(0);
+  });
+
+  it('does not accept a contents heading inside a code fence', () => {
+    const f = write('contents-fenced.md', lines(101, '# Doc', '```', '## Contents', '```'));
+    const r = run(f);
+    expect(r.stdout).toBe(`${f}:1: contents: 101 lines without a ## Contents list\n`);
+    expect(r.status).toBe(1);
+  });
+
+  it('limits an entry map to 70 lines', () => {
+    const marker = '<!-- md-network-map owner: someone -->';
+    const bad = write('map-bad.md', lines(71, marker));
+    const badRun = run(bad);
+    expect(badRun.stdout).toBe(`${bad}:1: limit: 71 lines, limit 70\n`);
+    expect(badRun.status).toBe(1);
+
+    expect(run(write('map-ok.md', lines(70, marker))).status).toBe(0);
+    expect(run(write('map-fenced.md', lines(71, '```', marker, '```'))).status).toBe(0);
+  });
+
+  it('limits CLAUDE.md plus its direct imports to 200 lines', () => {
+    write('limit/docs/part.md', lines(150, '@more.md'));
+    write('limit/docs/more.md', lines(150));
+
+    const bad = write('limit/CLAUDE.md', lines(51, '@docs/part.md'));
+    const badRun = run(bad);
+    expect(badRun.stdout).toBe(`${bad}:1: limit: 201 lines, limit 200\n`);
+    expect(badRun.status).toBe(1);
+
+    // Exactly 200: one hop only, and unresolvable imports count as 0 lines.
+    const abs = path.join(dir, 'limit/docs/more.md');
+    const ok = write('limit/CLAUDE.md', lines(50, '@docs/part.md', '@docs/gone.md', '@~/x.md', `@${abs}`));
+    expect(run(ok).status).toBe(0);
+
+    const alone = write('limit/alone/CLAUDE.md', lines(201, '## Contents'));
+    expect(run(alone).stdout).toBe(`${alone}:1: limit: 201 lines, limit 200\n`);
+  });
+
+  it('checks both shipped READMEs by default', () => {
+    const script = write('tree/scripts/docs-guard.sh', fs.readFileSync(scriptPath, 'utf8'));
+    write('tree/mcp-host-server/README.md', lines(101, '# MCP'));
+    write('tree/packages/host-kit/README.md', '# Kit\n\nIt used to be different.\n');
+    // A git hook exports GIT_DIR and friends; they would point at the real repo.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
+    const init = spawnSync('git', ['init', '-q', path.join(dir, 'tree')], { encoding: 'utf8', env });
+    expect(init.status, init.stderr).toBe(0);
+
+    const r = spawnSync('bash', [script], { encoding: 'utf8', env });
+    expect(r.stdout.trim().split('\n')).toEqual([
+      'mcp-host-server/README.md:1: contents: 101 lines without a ## Contents list',
+      'packages/host-kit/README.md:3: history: It used to be different.',
+    ]);
+    expect(r.status).toBe(1);
   });
 
   it('exits 2 with usage on a missing file', () => {

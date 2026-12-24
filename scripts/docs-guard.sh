@@ -4,7 +4,9 @@
 #
 # Usage:
 #   docs-guard.sh                 check every tracked docs/**/*.md (except
-#                                 docs/templates/), plus CLAUDE.md and README.md
+#                                 docs/templates/), plus CLAUDE.md, README.md,
+#                                 mcp-host-server/README.md and
+#                                 packages/host-kit/README.md
 #   docs-guard.sh <file>...       check only these files
 #
 # Rules, one output line per hit as `<file>:<line>: <rule>: <text>`:
@@ -16,8 +18,15 @@
 #   link     a relative markdown link whose target (without #anchor) exists
 #            neither relative to the doc's folder nor to the repo root; links
 #            starting with http, https, mailto, # or / are skipped
+#   contents a file of more than 100 lines without a `## Contents` line
+#   limit    an entry map (contains `md-network-map owner:`) of more than 70
+#            lines, or a CLAUDE.md of more than 200 lines, counting the files
+#            its `@path` lines import (one hop, relative to its folder; an
+#            import that does not resolve there counts as 0 lines)
 # Fenced code blocks (``` and ~~~), HTML comments (single- or multi-line) and
-# any line containing `docs-guard: allow` are skipped.
+# any line containing `docs-guard: allow` are skipped. The contents and limit
+# rules cover the whole file: they report on line 1, count every line, and skip
+# only fenced code when looking for the heading, the map marker and imports.
 #
 # Exit: 0 clean, 1 on any hit, 2 on a usage error (missing file).
 # Plain bash + awk only; portable across GNU and BSD tools.
@@ -44,7 +53,7 @@ else
     [[ $f == docs/templates/* ]] && continue
     [[ -f $f ]] && files+=("$f")
   done < <(git ls-files -- 'docs/*.md')
-  for f in CLAUDE.md README.md; do
+  for f in CLAUDE.md README.md mcp-host-server/README.md packages/host-kit/README.md; do
     [[ -f $f ]] && files+=("$f")
   done
 fi
@@ -114,6 +123,68 @@ scan() {
   ' "$1"
 }
 
+# Line count as a bare number (BSD wc pads its output with spaces).
+count_lines() { echo $(($(wc -l < "$1"))); }
+
+# Prints the whole-file hits: contents and limit.
+scan_size() {
+  local f=$1 n total kind value has_contents=0 is_map=0 imports=()
+  n=$(count_lines "$f")
+  while IFS=' ' read -r kind value; do
+    case $kind in
+      contents) has_contents=1 ;;
+      map) is_map=1 ;;
+      import) imports+=("$value") ;;
+    esac
+  done < <(awk '
+    BEGIN { fence = ""; incomment = 0 }
+    {
+      raw = $0
+      sub(/\r$/, "", raw)
+      # A fence marker inside an HTML comment does not open a fence (as in scan).
+      if (!incomment) {
+        if (fence != "") {
+          if (raw ~ ("^[ \t]*" fence)) fence = ""
+          next
+        }
+        if (raw ~ /^[ \t]*```/) { fence = "```"; next }
+        if (raw ~ /^[ \t]*~~~/) { fence = "~~~"; next }
+      }
+      if (raw == "## Contents") print "contents"
+      if (index(raw, "md-network-map owner:") > 0) print "map"
+      if (raw ~ /^@[^ \t]/) {
+        t = substr(raw, 2)
+        sub(/[ \t].*$/, "", t)
+        if (!(t in seen)) { seen[t] = 1; print "import " t }
+      }
+      rest = raw
+      while ((i = index(rest, incomment ? "-->" : "<!--")) > 0) {
+        rest = substr(rest, i + (incomment ? 3 : 4))
+        incomment = !incomment
+      }
+    }
+  ' "$f")
+
+  if [[ $n -gt 100 && $has_contents -eq 0 ]]; then
+    echo "$f:1: contents: $n lines without a ## Contents list"
+  fi
+  if [[ $n -gt 70 && $is_map -eq 1 ]]; then
+    echo "$f:1: limit: $n lines, limit 70"
+  fi
+  if [[ ${f##*/} == CLAUDE.md ]]; then
+    total=$n
+    # ${a[@]+...}: bash 3.2 (macOS) treats an empty array as unset under set -u.
+    for value in ${imports[@]+"${imports[@]}"}; do
+      [[ $value == /* || $value == "~"* ]] && continue
+      value=$(dirname "$f")/$value
+      [[ -f $value ]] && total=$((total + $(count_lines "$value")))
+    done
+    if [[ $total -gt 200 ]]; then
+      echo "$f:1: limit: $total lines, limit 200"
+    fi
+  fi
+}
+
 hits=0
 for f in "${files[@]}"; do
   docdir=$(dirname "$f")
@@ -133,7 +204,7 @@ for f in "${files[@]}"; do
       echo "$line"
     fi
     hits=$((hits + 1))
-  done < <(scan "$f")
+  done < <(scan_size "$f"; scan "$f")
 done
 
 if [[ $hits -gt 0 ]]; then

@@ -1,5 +1,13 @@
-import { describe, it, expect } from 'vitest';
-import { buildSitemapXml, type SitemapInput } from '../server/routes/sitemap.js';
+// @vitest-environment node
+import { afterAll, beforeAll, describe, it, expect } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import Fastify from 'fastify';
+import { dbRun, initDb } from '../server/db.js';
+import { refreshRegistry } from '../server/registry-runtime.js';
+import { buildSitemapXml, registerSitemapRoutes, type SitemapInput } from '../server/routes/sitemap.js';
+import { putProject } from '../server/services/registry-db.js';
 import type { Project } from '../src/data/projectsRegistry.js';
 
 const base = { year: 2026, category: 'x', tagline: 't' };
@@ -63,5 +71,90 @@ describe('buildSitemapXml', () => {
     expect(xml).not.toContain('a&b');
     const ok = build({ posts: [{ slug: 'a-b', publishedAt: '2026-03-04T10:20:30.000Z' }] });
     expect(ok).toContain('<lastmod>2026-03-04</lastmod>');
+  });
+});
+
+const HATCH_ROOT = '<loc>https://bilko.run/projects/hatch-day/</loc>';
+const CALCULATOR = '<loc>https://bilko.run/projects/hatch-day/calculator/</loc>';
+
+describe('extra project sub-pages', () => {
+  const hatch = (extra: Partial<Project> = {}) => stat('hatch-day', { public: undefined, ...extra });
+
+  it('lists the calculator of a live, non-public project, but not the project root', () => {
+    const xml = build({ projects: [hatch()] });
+    expect(xml).toContain(CALCULATOR);
+    expect(xml).not.toContain(HATCH_ROOT);
+  });
+
+  it('lists both the root and the calculator once the project is public', () => {
+    const xml = build({ projects: [hatch({ public: true })] });
+    expect(xml).toContain(HATCH_ROOT);
+    expect(xml).toContain(CALCULATOR);
+  });
+
+  it.each<[string, Partial<SitemapInput>]>([
+    ['the sub-page is not published', { projects: [hatch()], isPublished: (_slug, subPath) => subPath === undefined }],
+    ['the project is not in the registry', { projects: [stat('academy')] }],
+    ['the project is not live', { projects: [hatch({ status: 'draft' as Project['status'] })] }],
+    ['the host kind is not static-path', { projects: [hatch({ host: { kind: 'react-route', path: '/products/hatch-day' } })] }],
+    ['robots.txt disallows the path', { projects: [hatch()], robotsTxt: 'User-agent: *\nDisallow: /projects/hatch-day/calculator/\n' }],
+  ])('leaves the calculator out when %s', (_case, over) => {
+    expect(build(over)).not.toContain('hatch-day/calculator');
+  });
+});
+
+describe('GET /sitemap.xml: the calculator follows the published files', () => {
+  let dist: string;
+
+  async function clearRegistry(): Promise<void> {
+    await dbRun('DELETE FROM bilko_db_projects');
+    await dbRun('DELETE FROM bilko_db_project_log');
+    await dbRun('DELETE FROM bilko_db_meta');
+    await refreshRegistry();
+  }
+
+  function publish(...parts: string[]): void {
+    const dir = join(dist, 'projects', ...parts);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'index.html'), '<html></html>');
+  }
+
+  // A fresh app per call, because the route memoizes its answer.
+  async function fetchSitemap(): Promise<string> {
+    const app = Fastify();
+    registerSitemapRoutes(app, { distPath: dist });
+    const res = await app.inject({ method: 'GET', url: '/sitemap.xml' });
+    await app.close();
+    expect(res.statusCode).toBe(200);
+    return res.body;
+  }
+
+  beforeAll(async () => {
+    await initDb();
+    dist = mkdtempSync(join(tmpdir(), 'sitemap-'));
+    writeFileSync(join(dist, 'robots.txt'), 'User-agent: *\nAllow: /\n');
+    await clearRegistry();
+    await putProject(
+      {
+        slug: 'hatch-day', name: 'Hatch Day', tagline: 't', category: 'Test', status: 'live', year: 2026,
+        host: { kind: 'static-path', path: '/projects/hatch-day/' },
+      },
+      'test:sitemap',
+    );
+    await refreshRegistry();
+  });
+  afterAll(async () => {
+    rmSync(dist, { recursive: true, force: true });
+    await clearRegistry();
+  });
+
+  it('is absent with only the project root published, present once its own index.html exists', async () => {
+    publish('hatch-day');
+    expect(await fetchSitemap()).not.toContain('hatch-day');
+
+    publish('hatch-day', 'calculator');
+    const xml = await fetchSitemap();
+    expect(xml).toContain(CALCULATOR);
+    expect(xml).not.toContain(HATCH_ROOT);
   });
 });

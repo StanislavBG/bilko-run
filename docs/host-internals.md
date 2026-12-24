@@ -392,5 +392,6 @@ Host code is framework by default — it should not know about one specific app.
 - Bilko credits menu — `shared/bilko-menu.ts` and the menu order code built on it (`server/services/menu-orders.ts`, `server/routes/menu-orders.ts`); see [`docs/commerce.md`](commerce.md)
 - ContentGrade is retired. There are no license keys and no Pro sales. `/upgrade` redirects home. The subscription lifecycle (webhook `saveSubscription`, billing portal, `priceToPlanTier`) stays only until Stripe shows zero active ContentGrade subscriptions.
 - Three Winds (3PMahjong) play currency and rooms: `shared/play-currency-catalog.ts` (tiers, tael packs, tile sets), `server/rooms/modules.ts` (registers the engine's `threeWindsRoomModule` as is; its rule hooks, including the R4.6 claim-window deadline, live in the engine) and the `@threewinds/engine` dependency (`npm:@bilkobibitkov/threewinds-engine`). The ledger, room runtime and routes are framework.
+- Hatch Day calculator in the sitemap — the `hatch-day` / `calculator` entry of `EXTRA_PAGES` in `server/routes/sitemap.ts`; `/sitemap.xml` lists the page only while its `index.html` is published and the project is live, public or not
 
 Any new app-specific host code must be added to this list in the same commit, or live in the sibling repo instead.

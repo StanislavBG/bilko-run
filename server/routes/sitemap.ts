@@ -16,11 +16,14 @@ const CACHE_CONTROL = 'public, max-age=3600';
 const MEMO_TTL_MS = 10 * 60 * 1000;
 const SLUG_RE = /^[a-z0-9-]+$/;
 
+/** Published sub-pages to list besides project roots. Shown even when the project itself is not public. */
+const EXTRA_PAGES: readonly { slug: string; subPath: string }[] = [{ slug: 'hatch-day', subPath: 'calculator' }];
+
 export interface SitemapInput {
   projects: readonly Project[];
   posts: readonly { slug: string; publishedAt: string }[];
-  /** True when <dist>/projects/<slug>/index.html exists. */
-  isPublished: (slug: string) => boolean;
+  /** True when <dist>/projects/<slug>/[<subPath>/]index.html exists. */
+  isPublished: (slug: string, subPath?: string) => boolean;
   robotsTxt: string;
 }
 
@@ -86,6 +89,13 @@ export function buildSitemapXml(input: SitemapInput): string {
     }
   }
 
+  for (const { slug, subPath } of EXTRA_PAGES) {
+    const project = input.projects.find(p => p.slug === slug);
+    if (project?.status !== 'live' || project.host.kind !== 'static-path') continue;
+    if (!input.isPublished(slug, subPath)) continue;
+    entries.push({ path: `/projects/${slug}/${subPath}/`, changefreq: 'monthly', priority: '0.8' });
+  }
+
   for (const post of input.posts) {
     if (!post.slug) continue;
     const lastmod = /^\d{4}-\d{2}-\d{2}/.exec(post.publishedAt)?.[0];
@@ -149,7 +159,10 @@ export function registerSitemapRoutes(app: FastifyInstance, opts: { distPath: st
     return buildSitemapXml({
       projects: toProjects(getRegistrySnapshot()),
       posts,
-      isPublished: slug => SLUG_RE.test(slug) && existsSync(resolve(opts.distPath, 'projects', slug, 'index.html')),
+      isPublished: (slug, subPath) => {
+        const parts = subPath === undefined ? [slug] : [slug, subPath];
+        return parts.every(part => SLUG_RE.test(part)) && existsSync(resolve(opts.distPath, 'projects', ...parts, 'index.html'));
+      },
       robotsTxt: readRobots(opts.distPath),
     });
   }

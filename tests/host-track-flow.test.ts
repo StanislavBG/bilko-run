@@ -50,6 +50,15 @@ describe('host trackFlow', () => {
     expect(e.props).toEqual({ plan: 'x', flow: 'download', step: 'click', path: '/pricing' });
   });
 
+  it('mints a fresh visitor id when only the localStorage copy is left', async () => {
+    const old = '11111111-1111-4111-8111-111111111111';
+    vi.stubGlobal('localStorage', { getItem: () => old, setItem: () => {} });
+    const { trackFlow } = await load();
+    trackFlow('download', 'click');
+    expect(evt().visitor_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(evt().visitor_id).not.toBe(old);
+  });
+
   it.each([
     { hostname: 'localhost', webdriver: undefined, env: 'dev' },
     { hostname: 'localhost', webdriver: true, env: 'test' },

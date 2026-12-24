@@ -5,6 +5,9 @@ import { VID_COOKIE, SID_COOKIE, VID_MAX_AGE_S, SID_IDLE_S } from './session-ide
 // Universal auto-capture beacon injected into every HTML document so clicks and
 // pageviews are captured host-wide (SPA shell + every static-path app) without
 // touching sibling repos. Identity contract: server/session-identity.ts.
+// The bilko_vid cookie alone decides the visitor id, so clearing cookies gives a fresh one
+// (promised on /privacy). localStorage only gets a copy, overwritten on every page load:
+// published apps bundling an older host-kit read that copy before the cookie.
 // Never reads input values other than type submit/button. Clicks scrub PII
 // (emails, long digit runs, href query/hash) and honor data-track / data-track-redact.
 // Pageviews and clicks add webdriver: true only when navigator.webdriver === true:
@@ -17,9 +20,7 @@ var UR=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function ck(n){var a=D.cookie.split(';'),i,p,k;for(i=0;i<a.length;i++){p=a[i];k=p.indexOf('=');if(k>0&&p.slice(0,k).replace(/^\\s+/,'')===n){p=p.slice(k+1).replace(/\\s+$/,'');return UR.test(p)?p:''}}return ''}
 function id(){try{if(crypto&&crypto.randomUUID)return crypto.randomUUID()}catch(x){}
 return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0;return(c==='x'?r:r&3|8).toString(16)})}
-function touch(){var v=ck(VC),l='',sec=L.protocol==='https:'?'; Secure':'',s=ck(SC),at='; Path=/; SameSite=Lax'+sec;
-try{l=localStorage.getItem(LK)||''}catch(x){}
-if(UR.test(l))v=l;else if(!v)v=id();
+function touch(){var v=ck(VC)||id(),sec=L.protocol==='https:'?'; Secure':'',s=ck(SC),at='; Path=/; SameSite=Lax'+sec;
 D.cookie=VC+'='+v+'; Max-Age=${VID_MAX_AGE_S}'+at;
 try{localStorage.setItem(LK,v)}catch(x){}
 if(!s)s=id();

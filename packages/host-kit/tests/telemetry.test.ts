@@ -65,14 +65,26 @@ describe('session identity cookies', () => {
     expect(localStorage.getItem('bilko_vid')).toBe(VID_A);
   });
 
-  it('legacy localStorage vid wins over a differing cookie', () => {
+  it('the cookie wins over a differing localStorage copy', () => {
     document.cookie = `bilko_vid=${VID_A}; Path=/`;
     localStorage.setItem('bilko_vid', VID_B);
     initTelemetry({ app: 't', version: '1' });
     track('x');
     flush();
-    expect(sent()[0].body.batch[0].visitor_id).toBe(VID_B);
-    expect(readCookie('bilko_vid')).toBe(VID_B);
+    expect(sent()[0].body.batch[0].visitor_id).toBe(VID_A);
+    expect(readCookie('bilko_vid')).toBe(VID_A);
+    expect(localStorage.getItem('bilko_vid')).toBe(VID_A);
+  });
+
+  it('mints a fresh vid when only the localStorage copy is left', () => {
+    localStorage.setItem('bilko_vid', VID_B);
+    initTelemetry({ app: 't', version: '1' });
+    track('x');
+    flush();
+    const vid = sent()[0].body.batch[0].visitor_id;
+    expect(vid).not.toBe(VID_B);
+    expect(readCookie('bilko_vid')).toBe(vid);
+    expect(localStorage.getItem('bilko_vid')).toBe(vid);
   });
 
   it('rotates sid once the cookie is absent and never caches it', () => {

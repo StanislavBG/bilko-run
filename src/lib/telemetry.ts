@@ -34,11 +34,8 @@ function writeCookie(name: string, value: string, maxAge: number): void {
 
 function getOrCreateVisitorId(): string {
   try {
-    let id = readCookie(VID_COOKIE);
-    let legacy = '';
-    try { legacy = localStorage.getItem(VID_COOKIE) ?? ''; } catch { /* ignore */ }
-    if (UUID_RE.test(legacy)) id = legacy;
-    else if (!id) id = uuid();
+    // Never read the localStorage copy back: clearing cookies must give a fresh id (/privacy).
+    const id = readCookie(VID_COOKIE) || uuid();
     writeCookie(VID_COOKIE, id, VID_MAX_AGE_S);
     try { localStorage.setItem(VID_COOKIE, id); } catch { /* ignore */ }
     return id;

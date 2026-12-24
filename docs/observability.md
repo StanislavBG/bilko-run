@@ -39,7 +39,7 @@ Labels are scrubbed in the browser: emails become `[email]`, runs of 6+ digits b
 - Both are first-party, `Path=/`, `SameSite=Lax` (+`Secure` on https), and deliberately **not** HttpOnly so client JS can read them.
 - The whole site is one origin, so every tab and every app shares them. Two tabs open at once are one session. Each qualifying page load, beacon call or SDK call re-stamps `bilko_sid`, so the window slides; 30 minutes with no activity in any tab ends the session, and the next activity starts a new one.
 - A valid id is a UUID. Anything else counts as absent and is never stored.
-- The server mints missing ids on HTML responses. The beacon and the SDK also mint and refresh them client-side. The visitor id is mirrored in `localStorage` (`bilko_vid`) so it survives cleared cookies.
+- The server mints missing ids on HTML responses. The beacon and the SDK also mint and refresh them client-side. The cookie alone decides the visitor id, so clearing cookies gives a fresh one, as `/privacy` promises. A copy is written to `localStorage` (`bilko_vid`) only because published apps that bundle host-kit 0.13.0 or older read it before the cookie; the beacon overwrites it on every page load. Never read it back.
 - On the wire the fields are `visitor_id` and `session_id`. The cookie wins over any id in the body, and `/api/telemetry/*` stamps the cookie ids onto every record, so you never manage ids yourself.
 - Storage: `session_id` on `page_views`, `page_hits`, `click_events`, `funnel_events`, `app_logs`, `app_errors`; `client_vid` and `track_name` on `click_events`; `client_vid` on `page_hits`.
 

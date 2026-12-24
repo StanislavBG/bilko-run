@@ -7,7 +7,7 @@ export function PrivacyPage() {
   return (
     <section className="max-w-3xl mx-auto px-6 py-16 md:py-24">
       <h1 className="text-3xl font-extrabold text-warm-900 mb-2">Privacy Policy</h1>
-      <p className="text-sm text-warm-400 mb-10">Last updated: November 23, 2026</p>
+      <p className="text-sm text-warm-400 mb-10">Last updated: December 24, 2026</p>
 
       <div className="prose-warm space-y-8 text-warm-700 text-sm leading-relaxed">
         <div>
@@ -25,19 +25,21 @@ export function PrivacyPage() {
             <li><strong>App data (Bilko-DB):</strong> Apps on bilko.run may store documents and images tied to your account in Bilko-DB, bilko.run's database for apps. If an app has a team, the team's members can read that team's documents and images. An image is visible to anyone who has its link. Location data is removed from JPEG and PNG photos when they are uploaded. You or the app can delete them.</li>
             <li><strong>Usage data:</strong> URLs you submit for analysis, scores generated, and credit balances.</li>
             <li><strong>Payment data:</strong> Processed by Stripe. We never see or store your card number. We store your email and Stripe customer ID for credit delivery.</li>
-            <li><strong>Analytics:</strong> Page views, clicks, and funnel events (anonymized IP hash, tool used), tied together by two first-party cookies. See Cookies below.</li>
+            <li><strong>Analytics:</strong> Page views, clicks, and funnel events (anonymized IP hash, tool used), tied together by two first-party cookies and a copy of the visitor ID in your browser's local storage. See Cookies and Local Storage below.</li>
           </ul>
         </div>
 
         <div>
-          <h2 className="text-lg font-bold text-warm-900 mb-2">3. Cookies</h2>
+          <h2 className="text-lg font-bold text-warm-900 mb-2">3. Cookies and Local Storage</h2>
           <p>bilko.run sets two first-party analytics cookies on every page. Yes, cookies. No, not the ad-tech kind.</p>
           <ul className="list-disc pl-5 mt-2 space-y-1">
             <li><strong>bilko_vid</strong> — a random visitor ID. Lasts 1 year.</li>
             <li><strong>bilko_sid</strong> — a random session ID. Expires after 30 minutes idle.</li>
           </ul>
+          <p className="mt-2">We also keep a copy of the visitor ID in your browser's local storage, under the same name, <strong>bilko_vid</strong>. Some apps on bilko.run read it from there.</p>
           <p className="mt-2">Their only job is first-party session analytics: stitching page views and clicks into sessions so the site's own admin dashboard can show where people land, where they go, and what they click. They are not shared with third parties and not used for ads.</p>
-          <p className="mt-2">Recorded against those IDs: page paths, the labels of buttons and links you click, and in-app events. Click labels are scrubbed of email addresses before they are stored. Clear your cookies and you get a fresh ID.</p>
+          <p className="mt-2">Recorded against those IDs: page paths, the labels of buttons and links you click, and in-app events. Click labels are scrubbed of email addresses before they are stored.</p>
+          <p className="mt-2">To get a fresh visitor ID, close any open bilko.run tabs and clear your cookies. The next bilko.run page you open creates a new ID and replaces the local storage copy. An app tab left open can put the old ID back. To remove the copy as well, clear your cookies and site data together.</p>
         </div>
 
         <div>

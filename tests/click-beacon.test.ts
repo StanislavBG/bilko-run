@@ -130,11 +130,21 @@ describe('beacon runtime', () => {
     expect(r.jar.get('bilko_sid')).toBe(SID);
   });
 
-  it('lets a valid legacy localStorage vid win over the cookie', () => {
+  it('lets the cookie win over a stale localStorage copy and overwrites the copy', () => {
     const r = run({ cookie: `bilko_vid=${VID}`, ls: { bilko_vid: LVID } });
-    expect(r.beacons[0].body.visitor_id).toBe(LVID);
-    expect(r.jar.get('bilko_vid')).toBe(LVID);
+    expect(r.beacons[0].body.visitor_id).toBe(VID);
+    expect(r.jar.get('bilko_vid')).toBe(VID);
+    expect(r.store.get('bilko_vid')).toBe(VID);
     expect(r.beacons[0].body.session_id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('mints a fresh vid after cookies are cleared, ignoring the localStorage copy', () => {
+    const r = run({ ls: { bilko_vid: LVID } });
+    const vid = r.beacons[0].body.visitor_id;
+    expect(vid).toMatch(/^[0-9a-f-]{36}$/);
+    expect(vid).not.toBe(LVID);
+    expect(r.jar.get('bilko_vid')).toBe(vid);
+    expect(r.store.get('bilko_vid')).toBe(vid);
   });
 
   it('sends click payload with track, scrubbed label and href', () => {

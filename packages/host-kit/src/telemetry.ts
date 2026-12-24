@@ -109,10 +109,9 @@ function newId(): string {
 
 function touchSession(): { vid: string; sid: string } {
   try {
-    const cookieVid = validId(readCookie(VID_COOKIE));
-    let lsVid: string | null = null;
-    try { lsVid = validId(localStorage.getItem(VID_COOKIE)); } catch { /* storage blocked */ }
-    const vid = lsVid ?? cookieVid ?? newId();
+    // Never read the localStorage copy back: clearing cookies must give a fresh id
+    // (bilko.run/privacy). It is written only for apps bundling an older host-kit.
+    const vid = validId(readCookie(VID_COOKIE)) ?? newId();
     try { localStorage.setItem(VID_COOKIE, vid); } catch { /* storage blocked */ }
     writeCookie(VID_COOKIE, vid, VID_MAX_AGE);
     const sid = validId(readCookie(SID_COOKIE)) ?? newId();

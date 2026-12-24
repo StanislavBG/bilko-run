@@ -60,13 +60,30 @@ describe('menu order routes', () => {
     await app.close();
   });
 
+  it('hatch-planner zip not stored: 409 unavailable, wallet intact, not listed', async () => {
+    const app = await buildApp();
+    await creditWallet('buyer@example.com', 500, 'topup', 't1');
+    vi.spyOn(products, 'isReleaseStored').mockResolvedValue(false);
+    const res = await order(app, 'hatch-planner', { intake: {} });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'unavailable' });
+    const { getWalletCents } = await import('../server/services/wallet.js');
+    expect(await getWalletCents('buyer@example.com')).toBe(500);
+    const menu = (await app.inject({ method: 'GET', url: '/api/menu' })).json();
+    expect(menu.items.map((i: any) => i.id)).not.toContain('hatch-planner');
+    await app.close();
+  });
+
   it('GET /api/menu is public and cacheable', async () => {
     const app = await buildApp();
     const { menuPayload } = await import('../shared/bilko-menu.js');
     const res = await app.inject({ method: 'GET', url: '/api/menu' });
     expect(res.statusCode).toBe(200);
     expect(res.headers['cache-control']).toBe('public, max-age=300');
-    expect(res.json()).toEqual(JSON.parse(JSON.stringify(menuPayload())));  // all items deliverable here
+    const full = menuPayload();
+    // hatch-planner has no pinned release, so it is hidden
+    const onSale = { ...full, items: full.items.filter(i => i.id !== 'hatch-planner') };
+    expect(res.json()).toEqual(JSON.parse(JSON.stringify(onSale)));
     await app.close();
   });
 

@@ -1,5 +1,5 @@
-// Bilko credits menu: the wallet top-ups plus the one item credits can buy
-// (the Agent Factory Kit download). Pure module: no fs/env/server imports.
+// Bilko credits menu: the wallet top-ups plus the downloads credits can buy.
+// The server lists an item only while its zip is stored. Pure module: no fs/env/server imports.
 
 export const WALLET_TOPUP_CENTS = [300, 500, 1000] as const;
 export const PRODUCT_PRICE_CEILING_CENTS = 1000;
@@ -30,10 +30,20 @@ export const MENU_ITEMS: MenuItem[] = [
     id: 'agent-factory-kit',
     name: 'Bilko Agent Factory Kit',
     summary: 'The kit Bilko uses to run agents on PRDs, as a download.',
-    whatYouGet: 'A download of the Bilko Agent Factory Kit, delivered right after payment.',
+    whatYouGet: 'A download of the Bilko Agent Factory Kit, ready right after payment. To download it, sign in with the email that paid at https://bilko.run/projects/launch-kit/agent-factory-kit/thanks/.',
     priceCents: 300,
     kind: 'download',
     downloadSlug: 'agent-factory-kit',
+    intake: [],
+  },
+  {
+    id: 'hatch-planner',
+    name: 'Printable Hatch Planner',
+    summary: 'Printable egg incubation pages for people who hatch at home.',
+    whatYouGet: 'A zip of printable PDF planner pages for each species, a candling log and a hatch-rate sheet, in Letter and A4. To download it, sign in with the email that paid at https://bilko.run/projects/hatch-day/hatch-planner/thanks/.',
+    priceCents: 300,
+    kind: 'download',
+    downloadSlug: 'hatch-planner',
     intake: [],
   },
 ];

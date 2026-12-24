@@ -4,6 +4,7 @@ import { SignInButton, useAuth } from '@clerk/clerk-react';
 import { API_BASE } from '../constants.js';
 import { trackFlow } from '../lib/telemetry.js';
 import { emitTopupOutcome } from '../lib/topup-outcome.js';
+import { menuItemPage } from '../lib/menu-item-page.js';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 
 interface IntakeField { key: string; label: string; required: boolean; maxLength: number; kind: 'text' | 'url' }
@@ -119,7 +120,7 @@ function MenuSection({ menu, menuError }: { menu: MenuPayload | null; menuError:
     <section className="max-w-3xl mx-auto px-6 pb-16 md:pb-20">
       <h2 className="text-display-md text-warm-900 text-center mb-2">Buy with credits</h2>
       <p className="text-sm text-warm-500 text-center mb-8">
-        The Agent Factory Kit is the one product you can buy with credits. Credits also run the AI tools on bilko.run.
+        The downloads below can be bought with credits. Credits also run the AI tools on bilko.run.
       </p>
       {menuError && <p role="alert" className="text-center text-sm text-warm-500">This didn't load. Refresh and try again.</p>}
       {!menu && !menuError && <p className="text-center text-sm text-warm-400">Loading…</p>}
@@ -161,7 +162,7 @@ function MenuRow({ item }: { item: MenuEntry }) {
         setMessage({
           tone: 'ok',
           kind: 'download',
-          text: 'Paid from credits. No email is sent. Sign in with this same account on the kit page to download it:',
+          text: 'Paid from credits. No email is sent. To download it, sign in with this same account on the download page:',
         });
       } else if (res.status === 402) {
         setMessage({ tone: 'warn', text: 'Not enough credits for this one. Top up above and try again.', topUp: true });
@@ -237,7 +238,7 @@ function MenuRow({ item }: { item: MenuEntry }) {
             <p role={message.tone === 'ok' ? 'status' : 'alert'} className={`mt-4 text-sm ${message.tone === 'ok' ? 'text-fire-600 font-bold' : 'text-warm-600'}`}>
               {message.text}
               {message.kind === 'download' && (
-                <> <a href="/projects/launch-kit/agent-factory-kit/" className="underline font-bold">Open the Agent Factory Kit page</a></>
+                <> <a href={menuItemPage(item.id)} className="underline font-bold">Open the {item.name} download page</a></>
               )}
               {message.topUp && (
                 <> <a href="#top" onClick={e => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="underline font-bold">Add credits</a></>

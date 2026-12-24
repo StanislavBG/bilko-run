@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hatch Date Calculator for Chicken, Duck, Quail and More · Hatch Day</title>
+<meta name="description" content="A hatch date calculator for chicken, duck, quail, goose, turkey and more. Pick a species and a set date to see turning, candling, lockdown and hatch dates.">
+<link rel="canonical" href="https://bilko.run/projects/hatch-day/calculator/">
+<style>:root{--bg:#FFF8EE;--ink:#2B2118;--sub:#6B5B49;--accent:#E8A33D;--dark:#8A5410;--line:#EADFCF}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 -apple-system,"Helvetica Neue",Arial,sans-serif}main{max-width:40rem;margin:0 auto;padding:2rem 1.25rem 3rem}h1{font-size:2.2rem;line-height:1.15;margin:.5rem 0}h2{font-size:1.25rem;margin:2rem 0 .4rem}a{color:var(--dark)}.sub{color:var(--sub)}.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:1rem 1.25rem;margin:1rem 0}nav a{margin-right:1rem;font-weight:600}footer{margin-top:3rem;color:var(--sub);font-size:.9rem}
+label{display:block;font-weight:600;margin:.75rem 0 .25rem}select,input{box-sizing:border-box;display:block;width:100%;min-width:0;height:48px;padding:0 .75rem;font:inherit;font-size:17px;color:var(--ink);background:#fff;border:1px solid var(--sub);border-radius:10px}select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:1px}#result h2:first-child{margin-top:0}#result p{margin:.4rem 0}#result ol{list-style:none;margin:0;padding:0}#result li{padding:.6rem 0;border-bottom:1px solid var(--line)}#result li:last-child{border-bottom:0}#result strong,#result span{display:block}#result span{color:var(--sub)}</style>
+<script src="calculator.js" defer></script></head><body><main><nav><a href="../">Hatch Day</a><a href="../privacy.html">Privacy</a><a href="../support.html">Support</a></nav>
+<h1>Hatch date calculator</h1><p class="sub">Pick a species and the day the eggs go in. The dates show at once.</p>
+<div class="card"><label for="species">Species</label><select id="species" autocomplete="off"></select>
+<label for="set-date">Set date</label><input id="set-date" type="date" min="2000-01-01" max="2100-12-31" autocomplete="off"></div>
+<noscript><p>This calculator needs JavaScript. Turn it on in your browser to see your dates.</p></noscript>
+<div id="result" class="card" aria-live="polite"></div>
+<p id="planner" hidden></p>
+<h2>How the dates are counted</h2>
+<p>The set date is the day the eggs go in the incubator, and it counts as day 0. The next day is day 1. Chicken eggs reach lockdown on day 18 and hatch day on day 21. Reptile eggs have a hatch window instead of one hatch day.</p>
+<h2>What lockdown means</h2>
+<p>Lockdown is the last few days before poultry eggs hatch. Stop turning, lay the eggs flat and raise the humidity. Then keep the lid shut. Leave chicks in until they are dry and fluffy. Reptile eggs have no lockdown and should not be turned.</p>
+<footer>© 2026 bilko.run · Hatch Day</footer></main></body></html>

@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "slug": "hatch-day",
   "version": "1.2.0",
-  "builtAt": "2026-12-24T16:05:28.794Z",
-  "gitSha": "1932808",
-  "gitBranch": "sm-job/132-publish-bird-pages-search-text",
+  "builtAt": "2026-12-25T00:09:06.302Z",
+  "gitSha": "3ab06ca",
+  "gitBranch": "sm-epic/reply-from-bilko-list-hatch-day-publicly-and-add-9f04e5f9",
   "hostKit": {
     "version": "0.0.0"
   },
@@ -14,7 +14,7 @@
   },
   "health": {},
   "bundle": {
-    "sizeBytesGz": 161083,
+    "sizeBytesGz": 161282,
     "fileCount": 22
   }
 }

@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "slug": "session-manager",
   "version": "0.1.0",
-  "builtAt": "2026-12-24T15:32:42.893Z",
-  "gitSha": "d125ecab3",
+  "builtAt": "2026-12-25T01:29:01.410Z",
+  "gitSha": "8fdbef22d",
   "gitBranch": "HEAD",
   "hostKit": {
     "version": "0.0.0"

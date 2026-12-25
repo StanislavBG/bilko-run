@@ -1,0 +1,409 @@
+<h1>Around the cockpit — Home, memory, usage, history and more</h1>
+
+<p class="lede">Session Manager has more than one screen, and each one earns its place. This
+chapter is a short walk through the rest of the cockpit — where to check on everything at once,
+what your agents remember, how to watch your usage and spending, and how to publish a page for the
+world to see. It ends with <a href="#calm-chat">The calm chat</a>, a tour of how a session's
+chat shows its work.</p>
+
+<h2>Home and Project Home</h2>
+
+<h3>Home</h3>
+
+<p>Home is the Guild Hall — one page that shows every agent at work on your machine. The top bar
+has a search box (agents, projects or missions), the <strong>Quest board</strong> button and
+<strong>Start agent</strong>, which opens the New Session card. When your usage passes the level
+you set, a banner says automatic work is held; its <strong>Adjust limits</strong> button opens the
+pause-above control. Three cards follow: <strong>Agent slots</strong> (how many slots are busy),
+<strong>Weekly use</strong> and <strong>Current session use</strong>.</p>
+
+<p>Below them is the <strong>Guild board</strong>: one room per project, and in each room a card for
+every active agent — a scheduler job, a chat run, or a Terminal session whose log was written in the
+last 30 seconds. Agents whose project has no room of its own gather in the <strong>Other
+projects</strong> room, marked <strong>Unassigned</strong>. A card leads with a coloured mission tag, which says what the agent is working on. A filled
+tag marks background work. A lightly tinted tag is a session's mission. The line below the tag shows the
+agent's name, then its current step. For background work it shows the word <code>job</code>, with the
+agent's name in front (<code>sm job</code>) when the tag does not name it. The card also shows its
+status (Working or Needs me). A session started without a mission shows <code>No mission</code>. The search box also finds missions.
+<strong>Open</strong> takes you to it. Filter the board with <strong>All</strong>,
+<strong>Working</strong> or <strong>Needs me</strong>, or narrow it with the search box. Open projects
+with no agent running are listed under <strong>Idle projects</strong>, each with its own
+<strong>Start agent</strong> button, which opens a New Session card for that project. The Guild Hall only reads logs the app already keeps; it never
+contacts the agents, and they never know it is watching.</p>
+
+<p>The Guild Hall shows the situation, and it lets you answer questions. Open the
+<strong>Quest board</strong> for your Needs you list: tool confirmations, where background work asks
+to use a risky tool, and questions sent by outside apps. Everything else happens on its own page. To
+approve a Session, retry or adopt work, or nudge the Scheduler, click the row's button:
+<strong>Open session</strong>, <strong>View in Scheduler</strong>, or <strong>Open</strong> for an
+outside app's link.</p>
+
+<p>You can ask the agent in any chat to do anything the app can do, apart from a few actions only you
+may take, such as pairing a device or answering its questions.</p>
+
+<p>Home re-reads everything when you open it, at most every 30 seconds.</p>
+
+<p>Think of Home as your front desk. You check it on your way in, so nothing waits for you
+unseen.</p>
+
+<h3>Project Home</h3>
+
+<p>Switch into a single project's tab, and its Home becomes Project Home instead: an
+auto-written overview of just that project. Four buttons switch the area below:
+<strong>Pages</strong> for written overviews, <strong>Videos</strong> for demo videos,
+<strong>Tools</strong>, and <strong>Feedback</strong>. Each press makes one new entry you can
+rename or delete. Inside Videos, the <strong>Voices</strong> view lets you <strong>Play</strong>
+each narrator voice first.</p>
+
+<p>The <strong>Real content</strong> tile records your live website instead of drawn
+screens. It asks for the site's address and the pages to show, then narrates only what is on
+screen. Pages behind a login are recorded from Session Manager's own browser profile: the first
+time a site needs it, a window opens on this computer and you sign in once. The sign-in is not
+recorded, and most sites stay signed in for later videos. If nobody signs in within 5 minutes, or
+there is no screen, only public pages are recorded. Check signed-in pages for private details
+before you publish, and delete <code>~/.claude/session-manager/recording-browser</code> to forget
+the sign-ins. It runs 30 seconds to 5 minutes and makes no MP4
+file.</p>
+
+<p>A project, blog-post, feature or Real content video can be 30 seconds, 1, 2, 3 or 5 minutes long; a
+Marketing video 30 or 60 seconds; a TikTok video 15, 30 or 60 seconds. Longer videos take
+longer to make.</p>
+
+<p>Under Videos, a small <strong>Scripts</strong> section holds one switch per project:
+<strong>Scripts may run Demo Video</strong>. It starts off. Turn it on, or ask an agent in chat to
+turn it on for you, and that project's own scripts (say, the one that publishes your blog) may
+make a Demo Video by themselves. Each one still opens a normal session you can see.</p>
+
+<p>A script's video is built without waiting for you. <strong>Review first</strong> applies only to a
+video you start yourself.</p>
+
+<p>A script may queue several videos. It should send its own <code>externalRef</code>, a name the script
+picks, for each one. If it asks again with the same <code>externalRef</code>, only one video is built.
+If it repeats a press without one, a second video can be built. If you cancel the draft of a video a
+script started, the script is told that the video failed, with the reason
+<strong>The draft was cancelled</strong>. Asking again with the same <code>externalRef</code> does not
+build it again.</p>
+
+<p>A session a script started is tagged <strong>Started by script</strong> in the session's header,
+with the script's name when it gave one. The Sessions list shows only a small gear mark; rest the
+pointer on it to read the full text. A session you start yourself by pressing a button shows no such
+tag.</p>
+
+<h3>Video Studio</h3>
+
+<p>Making a video in Videos opens the Studio: a full page that walks through six stages, shown as
+steps you can move back through: <strong>Brief</strong>, <strong>Script</strong>,
+<strong>Look</strong>, <strong>Voice &amp; sound</strong>, <strong>Build</strong> and
+<strong>Library</strong>. In the Brief you say what the video is about; the agent then reads the
+project, drafts a script, and stops for you.</p>
+
+<p>You can start another video while others build. Each new video opens its own session, and the
+scheduler runs them as room allows. Every video that is waiting or building has its own row in the
+list.</p>
+
+<p>No video is built without an approved script. On the Script stage you read the draft, edit any
+line, hear it, ask for a redraft, or approve it. The build uses exactly the text you approved. If
+you change the Brief after a draft, the script is marked out of date: redraft it, or keep it and
+approve as is. Look picks a visual style from real thumbnails, and Voice &amp; sound picks the
+narrator; set them before or after the script.</p>
+
+<p>If you do not want a script that waits for your OK, press <strong>Cancel draft</strong> in the
+Videos list or on the Script stage, then <strong>Yes, cancel draft</strong>. That script is not built,
+and if the video already has a finished version, that version stays.</p>
+
+<p>Completing a session does not lose its script. You can still press <strong>Approve script</strong>,
+<strong>Ask for a redraft</strong> or <strong>Cancel draft</strong> on a waiting script after its
+session is completed; the redraft or build then opens a new session, and it stays the same video.
+<strong>Mark completed</strong> warns you first when a script of that session still waits for you:
+press <strong>Keep session open</strong> to go back, or <strong>Complete anyway</strong>.</p>
+
+<p>For more room to read, press <strong>Full screen</strong> on the Script stage. The storyboard sits
+on the left and the script on the right. You can edit lines there, press <strong>Ask for a
+redraft</strong>, or press <strong>Approve script</strong>. <strong>Exit full screen</strong> or the
+Escape key takes you back, with your edits kept. On the Build stage, the same button shows the
+approved script for reading only.</p>
+
+<p>Back in the Library, a finished Demo Video can show two buttons. <strong>Save this look as a
+style</strong> names its look so you can pick it again for later videos; it shows only when the
+video's style is not Auto. <strong>Edit script &amp; rebuild</strong> opens that video's saved
+script, lets you change lines, and rebuilds the same video once you approve; it shows only when the
+video has a saved script. While a video is being rebuilt, only that video is locked: its own buttons
+are hidden until it finishes, and your other videos keep theirs. Neither button shows for a video made
+by a library tool. A saved style can be deleted from the Look stage, after an inline confirm.</p>
+
+<p>A video a script started (see <strong>Scripts may run Demo Video</strong> above) approves its
+own script, so it never waits for you. It says so, too: its Script stage reads <strong>Approved by script</strong>, with the
+script's name when it gave one.</p>
+
+<h3>The Sessions list</h3>
+
+<p>Inside a project, the sidebar holds everything in one column: the project menu, then
+<strong>+ New Session</strong>, then <strong>Hot keys</strong>, then your sessions. Each session is
+one line, with a colored status dot, its name, how long ago it was last active and a small bar that
+shows how full its context is. Rest the pointer on
+a line to see the full name, status, Mission and branch.</p>
+
+<ul>
+  <li><strong>See how full a session is.</strong> The small bar beside the age shows how much of the
+  session's context is used. Context is what the agent is holding in mind for this session. The bar is
+  green under 33%, yellow from 33% to 69%, and red from 70%. Red means new work is better in a new
+  session. Rest the pointer on the line to see the exact percentage. The bar is missing when the size
+  is not known, for example before the first reply or on a model that is not Claude, and on completed
+  sessions.</li>
+  <li><strong>Find a session.</strong> Press the magnifier button next to the
+  <strong>Sessions</strong> heading and type.</li>
+  <li><strong>Filter the list.</strong> Press the button with three short lines, next to the
+  magnifier. It opens three menus: <strong>show</strong>, <strong>group</strong> and
+  <strong>sort</strong>. The button stays lit while <strong>show</strong> is set to anything but
+  Open.</li>
+  <li><strong>Pin a session.</strong> Rest the pointer on its line and press the pin. Pinned sessions
+  stay at the top. Press the pin again to unpin.</li>
+  <li><strong>Open a session's menu.</strong> Rest the pointer on its line and press the three dots.
+  From there you can rename, duplicate, complete or delete it, among other things.</li>
+</ul>
+
+<p>Two more buttons are in the open session's header, at the top of the main area.
+<strong>Update agent</strong> moves the session onto the newest version of its agent.
+<strong>Purge</strong> shows only on a completed session. It deletes that session's data for good, and
+asks you to type the session's id first.</p>
+
+<h3>Making room</h3>
+
+<p>The left side can shrink to give the main area more room. Your sessions are listed in the project
+sidebar, so they fold with it: press the arrow at the top and the whole sidebar folds down to a strip
+of icons. To reach your sessions again, press the <strong>Sessions</strong> icon; it unfolds the
+sidebar and opens your sessions. The arrow on the strip unfolds it too. <strong>Hot keys</strong> fold on
+their own: press the Hot keys line to hide or show the buttons. You can also drag the sidebar's right
+edge to make it wider or narrower.</p>
+
+<p>In <strong>Claude config</strong>, the tab rail, the list next to it and the Memory list fold too.
+Press the strip to open a column again. The app remembers what you folded.</p>
+
+<h3>Feedback from your website</h3>
+
+<p>The Feedback tab collects bug reports from visitors to your own website. Under
+<strong>Website widget</strong>, list your sites and press <strong>Create widget</strong>, then
+<strong>Copy snippet</strong> and paste that line into your site's HTML. Visitors mark up a
+screenshot and send a note, which lands in the <strong>Inbox</strong>. A report's <strong>Open as
+Epic</strong> button turns it into a Proposed Session (Epic is the app's code name for one).</p>
+
+<p>Reports travel through the bilko.run relay, so pair this computer under App Settings, then Web
+remote, first.</p>
+
+<p>Want to chat? Book a free consultation. That line shows in three places. A quiet line above the
+footer shows it, and you can dismiss it. It comes back at most once per version. The Feedback panel
+has the same link. So does the Help menu item <strong>Book a Free Consultation</strong>. The first
+conversation is free.</p>
+
+<h2>File Explorer</h2>
+
+<p>File Explorer is the built-in file browser and editor. Open it from Home, and it starts at your
+home folder; open it inside a project tab, and it starts there. Pick a file in the tree to read or
+edit it.</p>
+
+<p>A menu above the tree also opens a Session's unmerged copy of your project, read-only; pick
+<strong>Project</strong> to go back. Files your agents saved for you live in the Artifacts panel,
+not here. See "The side panel" later in this chapter.</p>
+
+<h2>Memory and the Clusters report</h2>
+
+<h3>Memory</h3>
+
+<p>Memory holds the notes an agent keeps and can read back in a later Session — things it learned
+about your project, your preferences, or work still in progress. Inside a project's tab, open
+<strong>Claude config</strong> from the sidebar; its tabs are listed down the page's left rail. The Memory tab shows every note saved so far,
+split by whether it belongs to the whole project or to one particular agent.</p>
+
+<h3>The Clusters report</h3>
+
+<p>A pile of separate notes is hard to skim. The Clusters tab groups a project's memory into a
+few named bundles, so you see the shape of what your agents know at a glance. Opening it costs
+nothing; press Refresh only when you want it to look for new patterns.</p>
+
+<h2>Usage meters and History</h2>
+
+<h3>Usage meters</h3>
+
+<p>Claude Code's usage limits reset on a schedule, and the usage meters show where you stand: one
+meter for your rolling five-hour window, and others for your weekly limits, across all models and
+broken out for Opus, Sonnet, and any connected app. Each shows a percentage and a countdown to its
+reset.</p>
+
+<aside class="manual-analogy"><strong>Think of it like this:</strong> a usage meter is a fuel
+gauge, not a speedometer. It won't slow you down — it just tells you how much room is left before
+a window resets, so a long work session never catches you by surprise.</aside>
+
+<h3>History</h3>
+
+<p>History is a record of past Sessions, with cost and usage over time, gathered across every
+project on your machine. Pick a time range and a measure — spend, tokens, active time, and more —
+and History draws the trend, ranks your projects against each other, and lets you drill into any
+one of them for the detail behind the total.</p>
+
+<p>Near the bottom, the <strong>Validation quality</strong> panel shows how well the checking
+works in each project. It shows how often the validator (sm, the app's own agent, on
+its checking Mission) verified work on its first look, how often it refuted work, and how many rounds of fixes a plan needed. It also counts escapes: work the
+validator passed that later needed a fix anyway.</p>
+
+<h2>Voice input and the recording indicator</h2>
+
+<h3>Voice input</h3>
+
+<p>Voice lets you talk to your agents with your microphone instead of typing. Your speech is
+transcribed on your own machine and turned into text, the same as if you'd typed it yourself.
+Its settings live on Home, in <strong>App Settings</strong>, on the Voice tab.</p>
+
+<p>The speech model only loads when you first press the microphone, so that first press takes a few
+seconds while the voice panel says <em>Loading speech model</em>. After half an hour without using
+voice, Session Manager unloads it to free memory, and the next press loads it again.</p>
+
+<h3>The recording indicator</h3>
+
+<p>Whenever your microphone is capturing audio, a red bar appears at the very top of the window
+and says so in plain words. It's deliberately impossible to hide or cover up — a promise that
+you'll always know when Session Manager is listening, with nothing happening quietly in the
+background.</p>
+
+<h2>Simple mode, startup and telemetry</h2>
+
+<h3>Simple mode</h3>
+
+<p>Want just one terminal? Launch with the <code>--simple</code> flag, and
+Session Manager boots straight into a single terminal in the folder you launched it from, with no
+tabs or screens around it.</p>
+
+<h3>Start at login</h3>
+
+<p>Want Session Manager open the moment you sign in to your computer? On Home, open App Settings
+and its Startup tab, and turn on <strong>Start at login</strong>. Your computer then starts the app
+for you each time you log in. A line under the switch says what it will start, and tells you if
+your system can't do this.</p>
+
+<h3>Anonymous telemetry</h3>
+
+<p>Session Manager reports anonymous usage data back to bilko.run by default — never your prompts
+or files, only things like which app version you run. It helps us see whether the app works well.
+The app never needs it to work for you.</p>
+
+<aside class="manual-note"><strong>Good to know:</strong> nothing sent home carries your name,
+your email, your file paths, or anything from inside a Session — the whole point of this data is
+that it can't be traced back to you.</aside>
+
+<p>Turning it off takes one step. On Home, open App Settings and its Telemetry tab, and switch it
+off — or press "Turn off" on the first-run notice. From a script, set the environment variable
+<code>SM_TELEMETRY=0</code>; it overrides everything else.</p>
+
+<h2>The web remote: drive all your computers</h2>
+
+<p>You can drive Session Manager from a phone or any browser, across several paired computers.
+Pair each computer once, then pick one from the web app's header. Everything travels through the
+bilko.run relay, scrambled so only your browser and your computer can read it.</p>
+
+<ol class="manual-steps">
+  <li>On the computer, install and open Session Manager. Go to App Settings, then Web remote, and
+  turn on <strong>Allow remote control from the web</strong>.</li>
+  <li>To let the browser type commands, such as running <code>hostname</code> in a terminal, also
+  turn on <strong>Allow command writes</strong>. Leave it off if you only want to watch.</li>
+  <li>On any phone or browser, open <code>bilko.run/projects/session-manager</code> and sign in.
+  Tap <strong>Generate pairing code</strong>. Back on the computer, choose <strong>Pair
+  Device…</strong> and enter the 8-character code.</li>
+  <li>The first time a browser connects to a computer, the web app waits for you to confirm a
+  6-digit code on that computer (App Settings, then Web remote). Confirm it once per browser, per
+  computer.</li>
+  <li>To add another computer, repeat steps 1 to 4 on it. To switch, use the computer switcher in
+  the web app header and pick an online computer.</li>
+</ol>
+
+<aside class="manual-note"><strong>Good to know:</strong> the 6-digit code stops anyone in the
+middle from posing as your computer. You can forget a paired computer, or turn off its command
+writes, at any time.</aside>
+
+<p>Below that, <strong>Services</strong> lets another app, such as Kiln, start work in one
+project. Press <strong>Pair a service…</strong>, pick its project and tools, run the command it
+gives you, and confirm the matching code. A service on the same machine can instead be paired by an agent with
+<code>service pair-local</code>, and shows as <em>paired locally</em>. You can revoke it at any time. Work a service opens arrives as a proposed Session that waits for you, unless you set its <strong>May start work it opens</strong> control to <strong>All projects</strong> or <strong>Selected projects</strong> (it starts <strong>Off</strong>). Work it may start begins on its own, and the Session row says <em>Auto-started by service</em> with the service's name. <strong>Create projects</strong> is off unless you tick it; when you do, the dialog asks which folder new
+projects go in.</p>
+
+<section id="calm-chat">
+<h2>The calm chat</h2>
+
+<p>A session's chat is calm by default. It shows what Claude said and what it made, and it folds
+the busy parts away until you ask for them.</p>
+
+<h3>The Detail menu</h3>
+
+<p>The Detail menu at the top of the chat sets how much you see. Its button shows the level you
+are on, such as <strong>Standard</strong>. There are five levels:</p>
+
+<ul>
+  <li><strong>Summary</strong> shows only a short card of what the session did.</li>
+  <li><strong>Brief</strong> shows Claude's replies and folds everything else.</li>
+  <li><strong>Standard</strong> adds the folded lines for updates and tools.</li>
+  <li><strong>Detail</strong> opens those lines so you see each step.</li>
+  <li><strong>Raw</strong> shows everything Claude produced, word for word.</li>
+</ul>
+
+<p>Raw is the whole record. The other four levels only summarise or fold it; nothing is lost. Press
+the keys 1–5 to switch levels. Your choice is remembered per project.</p>
+
+<h3>Needs you, updates and tools</h3>
+
+<p>When Claude stops to ask you something, a <strong>Needs you</strong> card sits at the bottom of
+the chat. Answer it there to let the work go on.</p>
+
+<p>Small progress notes fold into one line, such as <strong>3 updates</strong>. Tool calls fold the
+same way, such as <strong>Used 4 tools</strong>, with the tool names beside it. Click a line to open
+it.</p>
+
+<p>Each message has a <strong>⋯</strong> menu. <strong>Copy</strong> copies the message, and
+<strong>Show raw</strong> shows exactly what Claude wrote.</p>
+
+<h3>The side panel</h3>
+
+<p>The side panel holds what the work produced. A narrow strip runs down the right edge of a
+session; click it (its tooltip says <strong>Open artifacts</strong>) and the panel slides in. The
+strip shows how many files this session has saved.</p>
+
+<p>The <strong>Artifacts</strong> tab lists the files. Two choices above the list, <strong>This
+session</strong> and <strong>Project</strong>, decide whether you see only this session's files
+or every file in the project. Type in <strong>Search artifacts</strong> to narrow by name, or pick a
+kind chip: <strong>All</strong>, <strong>HTML and docs</strong>, <strong>Video</strong>,
+<strong>Audio</strong>, <strong>Image</strong>, <strong>Data</strong> or <strong>Other</strong>.</p>
+
+<p>Click a file to open it in the same panel. Documents and images show right there, and video and
+audio play. A single line above it holds the file's name and a row of small icon buttons; rest the
+pointer on one to see what it does. <strong>Back</strong> returns to the list,
+<strong>Previous</strong> and <strong>Next</strong> step through it, and <strong>Open in File
+Explorer</strong> and <strong>Open folder</strong> take you to where the file is kept. If a file cannot be opened, the
+panel says so and offers <strong>Copy path</strong>.</p>
+
+<p>Drag the panel's edge (<strong>Drag to resize</strong>) to make it wider. <strong>Expand
+panel</strong> widens it to cover the session, and <strong>Restore panel</strong> brings it back.
+<strong>Close panel</strong> tucks it away. <strong>Activity</strong>, the tab next to Artifacts,
+lists the steps the session took. Files you open from the chat get their own tabs after it.</p>
+
+<p>Pick another session, or press <strong>+ New Session</strong>, and the panel gets out of the way.
+If it was expanded, it goes back to its normal size and stays open beside the session you picked. In
+a narrow window, where the open panel covers the session, it closes instead. Each session remembers
+its own open files.</p>
+</section>
+
+<div class="manual-takeaways">
+  <h2>What you learned</h2>
+  <ul>
+    <li>Home is the Guild Hall for your whole machine; Project Home is the same idea for one
+    project, with Pages, Videos, Tools, and Feedback from your own website.</li>
+    <li>File Explorer browses and edits any file. The files your agents saved for you are in the
+    Artifacts tab of a session's side panel.</li>
+    <li>Memory keeps what your agents have learned, and the Clusters report groups it into
+    readable bundles.</li>
+    <li>Usage meters track your five-hour and weekly limits; History tracks cost and usage over
+    time.</li>
+    <li>Voice lets you talk to your agents, the recording indicator always tells you when it's
+    listening, and telemetry is anonymous, on by default, and one setting — or
+    <code>SM_TELEMETRY=0</code> — away from off.</li>
+    <li>The web remote lets a phone or browser drive every computer you pair; pair each once, confirm the 6-digit code, then switch from the header.</li>
+  </ul>
+</div>
+
+<p class="manual-next">Next up: <a href="#good-habits">Good habits — great results, safely</a></p>

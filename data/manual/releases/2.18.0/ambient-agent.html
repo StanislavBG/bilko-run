@@ -1,0 +1,151 @@
+<h1>Ambient Agent — run Session Manager by voice</h1>
+<p class="lede">Switch the Ambient Agent on, talk to it, dictate a prompt, confirm or deny an action, and stop it — all by voice.</p>
+
+<p>The <strong>Ambient Agent</strong> listens to you and runs Session Manager for you. It can
+focus a session, send it a prompt, start a new session or run a Session Manager action. It
+answers out loud. It is off until you turn it on.</p>
+
+<h2>Turn it on</h2>
+
+<p>Go to <strong>App Settings ▸ Voice</strong> and turn on the switch in the <strong>Ambient Agent</strong> card at the top.
+You hear <strong>"Ambient is on."</strong> Now it is listening.</p>
+
+<h2>The floating widget</h2>
+
+<p>While it is on, a small floating widget stays on top of your screen. It starts as a
+<strong>mini capsule</strong>: a slim bar that shows what the agent is doing (listening, thinking,
+acting, speaking), one line of detail, a <strong>Stop</strong> button and an expand arrow.</p>
+
+<p>Press the expand arrow to open the full <strong>panel</strong>: a transcript of what you said and
+what it answered, a text box, and <strong>Stop</strong>. Type a request in the text box and press
+Enter when you cannot speak out loud; a typed request works just like a spoken one. Press the
+collapse arrow to go back to the capsule. The widget remembers which one you chose.</p>
+
+<p>The capsule <strong>grows by itself when it matters</strong>: when an action needs your go-ahead
+(a confirm card with what it will do, a countdown, and <strong>Confirm</strong> and
+<strong>Deny</strong> buttons), when a session needs you (it shows that session's question), or when
+something went wrong (the error stays for 6 seconds). Then it shrinks back on its own.</p>
+
+<h2>Move it</h2>
+
+<p>Drag the widget anywhere. When you let go, it snaps to the nearest corner of the screen. It
+remembers that corner and opens there next time.</p>
+
+<h2>Talk to it</h2>
+
+<p>Just say what you want, for example "focus the website session" or "start a new session in
+my blog project to fix the footer". The agent works out what you mean and tells you what it did. When you ask it to look something up, it answers with what it found.</p>
+
+<p>To start a brand-new project, say <strong>"make a new project called recipe box"</strong>. The agent
+asks you to confirm first, then creates the folder and starts a session in it. If that folder already
+exists, it tells you and creates nothing.</p>
+
+<p>Requests wait in line. At most 3 can wait. If you add a fourth, the oldest waiting one is
+dropped and you hear <strong>"Dropped one request."</strong></p>
+
+<h2>Dictate a prompt</h2>
+
+<p>Start with the word <strong>prompt</strong> to send your exact words to a session:</p>
+
+<ul>
+  <li><strong>"prompt ..."</strong> — for example "prompt add a dark mode toggle". It goes to the
+  session you last focused. If there is none, you hear "Which session?"</li>
+  <li><strong>"prompt to &lt;session&gt;: ..."</strong> — for example "prompt to website: fix the
+  footer". It goes to the session you named.</li>
+</ul>
+
+<p>You hear "Sent." or, if that session is busy, "Queued behind the running turn."</p>
+
+<h2>Confirm or deny</h2>
+
+<p>Some actions need a spoken <strong>"confirm"</strong> first: starting a new session, any
+Session Manager action that changes something, and a desktop task (except guide mode). The agent
+says what it is about to do and waits.</p>
+
+<ul>
+  <li>Say <strong>"confirm"</strong> (or "approve", "yes", "do it") to go ahead.</li>
+  <li>Say <strong>"deny"</strong> (or "no", "don't") to block it.</li>
+  <li>Or press <strong>Confirm</strong> or <strong>Deny</strong> on the widget's confirm row.</li>
+</ul>
+
+<p>Say <strong>"confirm"</strong> to approve. If you say nothing for 30 seconds, it is not done and
+you hear <strong>"No answer, so I cancelled. Say it again when ready."</strong> Looking things up and
+opening a session never need a confirm. On the desktop it can open apps and websites, search the web
+and look at windows; if the desktop driver is not ready, it tells you why (see <a href="#desktop-unavailable">When the desktop cannot be driven</a>). A
+<strong>"prompt to &lt;session&gt;: …"</strong> dictation sends at once. A dictation the agent
+works out for a session you are not looking at asks you to confirm first.</p>
+
+<p><strong>Your answer works even over the agent's own voice.</strong> If the mic caught the agent's
+words and you said "confirm" or "deny" after them, your answer still counts. The agent's own
+echoed words never answer a confirm: when it asks "say confirm or deny" and the mic picks that up,
+the "confirm" or "deny" inside its own echo is dropped. Only a "confirm" or "deny" you add after the
+echo is taken as your answer. Echoed speech is never treated as something you said, so it cannot
+start a request by itself either.</p>
+
+<p><strong>Speech that isn't meant for it is skipped.</strong> When the mic catches a fragment,
+background chatter or talk clearly not addressed to the agent, it stays silent and keeps listening
+instead of answering. A short request addressed to it is always answered. If you type something it
+cannot make sense of, it replies "I didn't catch that."</p>
+
+<h2 id="bug-report">Send a bug report by voice</h2>
+
+<p>Say that something is broken in Session Manager and ask the agent to <strong>send a bug report</strong>.
+It tells you what it will send and asks you to confirm first. Say <strong>"confirm"</strong> and the report goes
+to Session Manager; say <strong>"deny"</strong> and nothing is sent.</p>
+
+<h2 id="desktop-unavailable">When the desktop cannot be driven</h2>
+
+<p>Some desktops share the screen but offer no remote keyboard or mouse: their screen-sharing
+portal has no <strong>RemoteDesktop</strong> part. This is known on <strong>Pop!_OS COSMIC</strong>.
+On COSMIC, drive still works through <code>/dev/uinput</code> when the kernel Session Manager pins
+(installed automatically; the installed version must equal the pin exactly) is installed and <code>/dev/uinput</code> is writable by you. Without both,
+desktop control can watch the screen and guide you, but it cannot drive: it cannot open,
+click, type or navigate for you.</p>
+<p>The first run that shares the screen, in any mode, shows your desktop's screen-share dialog. While it waits, Ambient says "Choose the screen to share in the dialog on your screen." The choice is usually remembered, but the desktop may ask again (for example after the choice is cleared or after an update). <strong>Remove desktop control</strong> forgets it. If the dialog is not answered, the run ends with: "The screen-share dialog was not answered, so desktop control did not start. Choose a screen in the dialog and ask again."</p>
+
+<ul>
+  <li><strong>Status says so.</strong> Ask for the desktop status and you hear
+  <strong>"Desktop control is on, but it cannot click or type here: …"</strong> followed by the reason,
+  instead of "on and ready".</li>
+  <li><strong>No confirm for an impossible drive.</strong> If you ask it to open a browser or click
+  something, the agent does not ask you to confirm. It declines at once and says why. It can still
+  explain what is already on screen.</li>
+  <li><strong>Kernel errors are logged.</strong> If the desktop-control kernel stops with an error,
+  the agent speaks the kernel's own error line, and the app log gets a <code>kernel exit</code> entry
+  (scope desktop) with the exit code, the reason and that same line.</li>
+</ul>
+
+<h2>Hearing replies</h2>
+
+<p>Replies are spoken with your computer's own voices. On Linux, replies are spoken when
+<strong>speech-dispatcher</strong> is installed. If your computer has no voice, the widget shows
+<strong>"No speech voice on this computer — replies are shown as text only."</strong> and you read the replies instead.</p>
+
+<h2>Stop it</h2>
+
+<p>There are three ways to stop whatever the agent is doing right now:</p>
+
+<ul>
+  <li><strong>Say stop:</strong> say "stop", "cancel" or "never mind".</li>
+  <li><strong>The Stop button</strong> on the floating widget.</li>
+  <li><strong>The stop hotkey:</strong> <kbd>CmdOrCtrl+Alt+Escape</kbd> by default
+  (<kbd>Ctrl+Alt+Esc</kbd> on Windows and Linux, <kbd>Cmd+Option+Esc</kbd> on Mac).</li>
+</ul>
+
+<p>Stopping ends the current action and quiets the voice. The agent stays on and keeps
+listening. To turn it off, ask the agent (for example "turn Ambient off"); it says <strong>"Ambient is off."</strong> and then stops listening. Anything said while it is
+saying goodbye is ignored. You can also turn off the switch in App Settings ▸ Voice.</p>
+
+<h2>On a Mac</h2>
+
+<p>Desktop control works on Macs with Apple Silicon and macOS 14 or later, once its macOS permissions
+are on. The agent can then use other apps for you, just as on Linux. If a permission is missing, it
+tells you which one to turn on. The steps are in
+<a href="desktop-control.html#mac">Desktop control on a Mac</a>.</p>
+
+<p>On other Macs the agent cannot use other apps. Every Session Manager action still works by voice:
+focus, dictate, new sessions and the rest.</p>
+
+<aside class="manual-analogy"><strong>Think of it like this:</strong> the Ambient Agent is a
+helper in the room. Ask it to do things, say "confirm" before anything big, and say "stop"
+whenever you want it to stop.</aside>

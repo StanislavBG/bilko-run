@@ -1,0 +1,424 @@
+<h1>Shaping your team — Agents, Missions and one-click Actions</h1>
+
+<p class="lede">Session Manager comes with one agent, called sm. What changes from job to job is its
+Mission. This chapter explains how that works, how to add an agent of your own, and how to turn a
+favorite setup into a single button.</p>
+
+<h2>One agent, many Missions</h2>
+
+<p>An agent sets what a run can reach: its tools, and the outside services it may use. A Mission is
+the job it is doing right now. sm can build a piece
+of your project, check finished work, read a plan before it starts, write a Project Home page or
+make a demo video. It is the same agent each time. Only the Mission changes.</p>
+
+<p>A Mission brings its own instructions and its own tools. It does not bring a model or an effort
+level. You set those once, in sm: open <strong>Agents</strong>, open sm, and change
+<strong>Model</strong> or <strong>Effort</strong>. Every Mission that comes with the app then follows
+sm. There is one exception. A plan review runs on a different model from the one that wrote the plan,
+so the plan gets a true second look.</p>
+
+<aside class="manual-analogy"><strong>Think of it like this:</strong> sm is one skilled worker with
+a rack of uniforms. For each job it puts on the right one and picks up the right tools. It is still
+the same worker underneath.</aside>
+
+<h2>The Agents page has three views</h2>
+
+<p>On Home, open <strong>Agents</strong> from the sidebar. A switch at the top moves between three
+views:</p>
+
+<ul>
+  <li><strong>Agents</strong> — who can do the work, and what each one can reach. This is the only
+  view where you change things.</li>
+  <li><strong>Missions</strong> — the jobs an agent can be given.</li>
+  <li><strong>Tools</strong> — who can use what.</li>
+</ul>
+
+<p>Missions and Tools are read-only. You can look around in them without changing anything. Each view
+has its own filter box.</p>
+
+<h2>claude — the agent that is already there</h2>
+
+<p>The first card in the Agents view is <strong>claude</strong>, marked <strong>Built in — your
+general agent</strong>. It is plain Claude Code, just as you would run it yourself. New sessions start
+on it. Pick sm instead when you want help with Session Manager itself, such as the Scheduler, releases
+and hot keys.</p>
+
+<p>claude has no agent file, so there is nothing to edit or delete. Its card says <strong>Everything
+allowed</strong>: Session Manager takes no tools away from it. It uses your own Claude settings, and
+those still count.</p>
+
+<p>Click the card to open its page. You see the model it uses and a <strong>Project</strong> menu.
+Pick a project there to see what a claude session starts with in that project. Press <strong>← All
+agents</strong> to go back.</p>
+
+<h2>What a session starts with</h2>
+
+<p>An agent reads a lot before it reads your first message. claude's page shows all of it, in four
+layers:</p>
+
+<table class="manual-table">
+  <thead><tr><th>Layer</th><th>What is in it</th></tr></thead>
+  <tbody>
+    <tr><td>Anthropic</td><td>Claude Code's own instructions and built-in tools. You can't change
+    what Claude Code brings. This layer also counts the descriptions of your tools, servers and skills,
+    and your first message.</td></tr>
+    <tr><td>Your system</td><td>What you set up for every project: your <code>CLAUDE.md</code> file,
+    settings, MCP servers, skills and plugins.</td></tr>
+    <tr><td>Project</td><td>What this one project adds: its own <code>CLAUDE.md</code>, memory index,
+    MCP servers, skills and hooks. You see it once a project is picked.</td></tr>
+    <tr><td>This session</td><td>The Mission and goal you give when the session starts.</td></tr>
+  </tbody>
+</table>
+
+<p>Press <strong>Open ›</strong> on a row to go to the place where you can change it.</p>
+
+<p>At the top is a number, such as "about 30k tokens". A token is a small piece of text, often part of
+a word. The number is not a guess. It is measured from the latest claude session in that project. So
+if you change something, the number moves only after you run a new session there. If there is nothing
+to measure, it says <strong>No claude session measured here yet</strong>.</p>
+
+<p>The bar under the number splits it into <strong>Anthropic, tools and your message</strong>, <strong>Your system</strong> and
+<strong>Project</strong>. The last two are worked out from the size of your files. The first holds
+Claude Code's own instructions, its tools, the descriptions of tools, servers and skills, and your
+first message.</p>
+
+<p>Your other agents have this too. Open one and click <strong>What it starts with</strong> near the
+bottom of its sheet. It uses the project you have open, and it measures that agent's own latest
+session. It works only for agents that run on Claude Code.</p>
+
+<aside class="manual-tip"><strong>Try this:</strong> look for a row with a large token number. A long
+<code>CLAUDE.md</code> is read at the start of every session, so making it shorter helps all of
+them.</aside>
+
+<h2>If you used the older agent files</h2>
+
+<p>Session Manager used to install a separate agent file for each kind of work. Those jobs are now
+Missions, so the old files are not needed. When the updated app starts, it sorts them out for you:</p>
+
+<ul>
+  <li><strong>Files you never edited</strong> were backed up to
+  <code>~/.claude/session-manager/persona-backups/</code> and then removed. You don't need to do
+  anything.</li>
+  <li><strong>Files you edited</strong> were kept, just as you left them. Missions do their work
+  now, and the old agents are not in the New Session picker. But an old file whose name is not a
+  Mission, such as <code>architect</code>, still runs when a work order or tool names it.</li>
+</ul>
+
+<p>Did you change an old file? Here is how to keep what mattered. If you changed its model or effort,
+set that in sm instead. A local model is different: put it on an agent of your own, as
+<a href="#local-models">Local models</a> explains. If you added rules of your own,
+copy them into your project's <code>AGENTS.md</code> file. <a href="#house-rules">House rules</a> shows you how.</p>
+
+<h2>Write an agent in plain English</h2>
+
+<p>sm is all most people need. You can still add an agent of your own, and it takes no coding. In
+the Agents view, press <strong>+ New</strong>. Apart from claude, every agent there is a small text
+file with a few labeled parts, called fields. You fill them in, and the agent is ready to work.</p>
+
+<ul>
+  <li><strong>name</strong> — the file's short label, all lowercase with hyphens, like
+  <code>release-notes-writer</code>.</li>
+  <li><strong>description</strong> — one sentence saying what this agent does. It shows up in
+  every list where you pick an agent, and it's read aloud to the agent itself at the start of a
+  Session, so write it like an instruction, not a title.</li>
+  <li><strong>instructions</strong> — the longer text below the fields. This is the agent's own
+  rulebook: what it should always do, what it should never do, and how it should think about the
+  work.</li>
+  <li><strong>model</strong> — optional. Leave it blank and the agent uses whatever the Session
+  would use anyway. Set it and every Session that hires this agent uses that model instead. sm has
+  this field too, and there it also covers sm's Missions.</li>
+</ul>
+
+<p>Here's a short example — an agent whose only job is turning a list of changes into a friendly
+note for users:</p>
+
+<pre><code>---
+name: release-notes-writer
+description: Turns a list of finished changes into a short, friendly note for users.
+model: sonnet
+---
+
+You write release notes for our users. Keep each note to two or three
+sentences. Say what changed and why it helps them, and skip any detail
+they'll never see.</code></pre>
+
+<p>A good agent has a description that reads like a real instruction, not a job title, and
+instructions that are specific enough to remove guesswork. "Write good code" tells an agent
+nothing it doesn't already assume. "Never touch a test file unless the test itself is wrong"
+tells it something it can actually follow.</p>
+
+<aside class="manual-analogy"><strong>Think of it like this:</strong> the Agents page is your
+agency's staffing directory. Every entry is a job description you write once. Any Session can hire
+that person for the work, and the description you wrote is the first thing they read before
+starting.</aside>
+
+<h2>Picking a model — and what it costs</h2>
+
+<p>Session Manager offers a small set of models: Haiku, Sonnet, Opus, and Fable, plus the "match my
+Session" option that leaves the choice to whatever's already running. They aren't interchangeable
+on price. Haiku is the cheapest and fastest. Opus is the most capable and the most expensive per
+exchange. Sonnet sits in the middle and is the sensible everyday pick.</p>
+
+<p>For sm, you make this choice once and it covers every Mission. For an agent you wrote yourself, the
+rule of thumb is simple. Give a cheap model to an agent that only reads files and reports back. Save
+the expensive model for an agent that has to make real judgment calls, like deciding what's broken or
+which approach is safest.</p>
+
+<aside class="manual-tip"><strong>Try this:</strong> open an agent you already have, and check its
+model field. If it's blank, that agent is quietly inheriting whatever model its Session happens to
+use — which may be pricier than the work needs.</aside>
+
+<h2>Your agent, plus what the project brings</h2>
+
+<p>An agent you write lives on your machine and works in every project you open. You edit it in one
+place only, and every project sees the same agent. A project never changes the agent; instead it
+adds its own things to whichever agent is working there. A Session's agent works with the agent's
+own gear plus the project's approved MCP servers, skills and instruction files — in chat, in
+scheduled jobs and in Tasks alike. If a project keeps its own agent file with the same name (in
+<code>.claude/agents/</code>), Session Manager ignores that file and flags it on the agent's sheet so
+you can move its content into the project's own docs.</p>
+
+<h2>Missions — what kind of work a Session is</h2>
+
+<p>You meet Missions in two places. When you start a Session, you pick one for it. When the app runs
+work in the background, it picks the Mission for you, such as building a work order or checking a
+finished plan. You never choose those background ones by hand.</p>
+
+<p>Every Session carries exactly one Mission, alongside its Agent. The Agent
+answers "what can this run reach?" The Mission answers "what is the job?" You can see them all in the
+Missions view of the Agents page.</p>
+
+<p>Some Sessions start for one Mission with a short list of tools, such as making a demo video. Once
+you type in that chat, sm has its full set of tools there as well, so in a Demo Video session you can
+ask it to approve the video, delete leftovers, close the session or report a problem. Work that runs
+by itself keeps only the Mission's own tools. An agent you wrote yourself still has only the tools
+you gave it.</p>
+
+<p>Three Missions show up as buttons when you start a Session by hand:</p>
+
+<table class="manual-table">
+  <thead><tr><th>Mission</th><th>What it sets up</th></tr></thead>
+  <tbody>
+    <tr><td>Feature</td><td>Plans new work, then hands the actual building to the Scheduler as
+    work orders.</td></tr>
+    <tr><td>Bug</td><td>Reproduces the problem first, then queues a fix — never guesses at the
+    cause from a description alone.</td></tr>
+    <tr><td>Discussion</td><td>Keeps the Session talk-only. No files change until you decide
+    something is worth building.</td></tr>
+  </tbody>
+</table>
+
+<p>A handful of other Missions exist behind specific buttons elsewhere in the app — publishing a
+release, or writing a project's overview page — and you'll never need to pick those by hand.</p>
+
+<p>Each Mission carries its own short opening instruction, which the agent reads before your own
+goal. Discussion's, for example, tells the agent plainly that the point is a decision, not a code
+change. That's why swapping Missions changes how a Session behaves, even with the same goal typed
+in and the same agent doing the work.</p>
+
+<p>The Missions view puts them in three groups:</p>
+
+<ul>
+  <li><strong>You start</strong> — the work a Session is opened for, such as Feature or Bug.</li>
+  <li><strong>Run as jobs</strong> — Missions that come with the app and mostly run in the
+  background. Each card names the tools that job uses.</li>
+  <li><strong>This project's</strong> — Missions a project keeps in its own
+  <code>.claude/missions/</code> folder. Pick the project from the menu beside the title.</li>
+</ul>
+
+<p>Click a card to read the Mission's full instructions and see <strong>What starts it</strong>. The
+cards under You start also list the <strong>Agents that carry it</strong>. Click a name there to open
+that agent.</p>
+
+<p>The Missions view is read-only. To connect an agent to a Mission, open that agent in the Agents
+view. Under its name, open <strong>edit name · colour · missions</strong>. Click a Mission in the
+<strong>missions</strong> field to add it, and click it again to remove it. Then press
+<strong>Save</strong>. New Session then offers that Mission for this agent.</p>
+
+<p>Why only there? The connection is saved inside the agent's own file, so the agent is the one
+place to change it. The You start list is fixed on purpose. It stays small, and every Session means
+the same thing by "Feature" or "Bug."</p>
+
+<h2>The Tools view — who can use what</h2>
+
+<p>The Tools view answers one question: who can touch this? It has three lists: <strong>MCP
+servers</strong>, <strong>Built-in tools</strong> and <strong>Packs</strong>. An MCP server is a link
+to an outside service. A pack is a bundle of skills.</p>
+
+<p>Each row names one tool and the agents and Missions that can use it. claude is on every row,
+because it is allowed everything. If a row has many names, press the <strong>+</strong> number to see
+the rest. A <strong>risky</strong> badge marks a tool to be careful with. A server also shows whether
+it is <strong>connected</strong>, <strong>not connecting</strong>, <strong>not checked</strong> or
+<strong>not set up here</strong>.</p>
+
+<p>This view is read-only. Click an agent's name to open it, and change what it can use there. Click a
+Mission's name to read that Mission.</p>
+
+<h2>The Agents view — roster and character sheet</h2>
+
+<p>The <strong>Agents</strong> view opens on the roster: a grid of character cards, one per agent, with a
+filter box, state chips (All, Undecided, Equipped, Bare, Unbound) and a
+<strong>+ New</strong> button. Open an agent and its sheet appears next to a collapsible agent rail on
+the left; the <strong>«</strong> / <strong>»</strong> button expands the rail into the full list or
+folds it to a column of avatars.</p>
+
+<p>The sheet header shows the agent's name and its loadout state. If any project has its own
+agent file with the same name, a notice under the header names those projects and says Session
+Manager ignores their copy. Below the header the sheet has two columns. The centre column holds the
+description, the <strong>This agent</strong> card, the <strong>Gear</strong> panel, the
+personality text and <strong>What it starts with</strong>. The right column holds the read-only <strong>Root</strong> card. Edits show
+<strong>No unsaved changes</strong> or a Save prompt (Ctrl S), and <strong>Delete</strong> removes
+the agent.</p>
+
+<p>The <strong>This agent</strong> card holds five settings, all saved in the agent's own file:
+<strong>Model</strong>, <strong>Effort</strong>, <strong>Runs on</strong> (which CLI runs it),
+<strong>Tools</strong> and <strong>Sandbox</strong>. Tools is one choice of <strong>None</strong>,
+<strong>Chosen</strong> or <strong>All</strong>. None gives no extra tools, only the floor every
+agent keeps. Chosen gives exactly the tools picked in Gear. All gives every tool on this machine.
+If no choice is saved yet the agent is <strong>Undecided</strong> and runs with every tool.
+Sandbox is per agent: it picks the environment this agent's unattended runs use.</p>
+
+
+<h2>sm and app updates</h2>
+
+<p>sm arrives with app updates, and so do its Missions. Install the new version, then restart the app.
+At start, sm updates itself if you never edited its instructions. A model or effort you set in sm is
+kept. You don't need to do anything.</p>
+
+<p>If you did edit sm's instructions, your copy is kept as it is. When a newer sm comes out, its roster
+card is marked <strong>newer version available</strong>, and its row in the agent list shows
+<strong>update</strong>. Open it and a notice says a newer version is available. You have two
+choices:</p>
+
+<ul>
+  <li><strong>Take the new version</strong> — the app's sm replaces yours. Your old file is
+  saved first in <code>~/.claude/session-manager/persona-backups/</code>.</li>
+  <li><strong>Keep mine</strong> — your edited sm stays. The notice goes quiet until the next version
+  comes out.</li>
+</ul>
+
+<h2>Default configuration</h2>
+
+<p>The app removes unedited old agent files by itself when it starts, so you will rarely see any. If
+one is still there, its card is marked <strong>replaced by sm</strong>. Press
+<strong>Default configuration</strong>, check the list, then press <strong>Remove</strong> to clear
+them all. To drop just one, open it and press <strong>Remove (backup kept)</strong>.</p>
+
+<ul>
+  <li>Each file is saved first in <code>~/.claude/session-manager/persona-backups/</code>.</li>
+  <li>sm, your own agents and edited old copies all stay. An edited copy shows
+  <strong>edited — kept</strong>.</li>
+  <li>No work is lost. sm does each of those jobs as a Mission.</li>
+</ul>
+
+<p>"Edited" means you changed the file's text or its settings (model, effort, gear). The notice on an
+edited copy only offers <strong>Keep mine</strong>. That hides the notice. It does not put the old
+agent back to work.</p>
+
+<h2>Gear and loadouts</h2>
+
+<p>Every agent has a loadout: what it may use. The roster shows it as a state.
+<strong>Undecided</strong> means nobody chose yet, so it runs with everything.
+<strong>Bare</strong> means no extra tools at all, only the floor no agent can drop.
+<strong>Equipped</strong> means exactly the tools listed. <strong>Unbound</strong> means every tool on
+this machine, MCP servers added later included, chosen on purpose.</p>
+
+<p>A scheduled job gets the MCP servers its Mission or agent file names, as long as they are set up in
+Claude Code for that project or for you. A server that holds a secret in its settings is not handed
+to a job, and the scheduler warns you when you queue a plan whose agent names a server the job
+could not load. Changing a plan's agent re-pins the job to the new agent.</p>
+
+<p><strong>Gear</strong> lists what the agent carries: <strong>Built-in tools</strong> with the
+<strong>Always granted</strong> floor, <strong>MCP servers</strong> and <strong>Packs</strong>, plus
+<strong>Open Armory</strong> to add more.</p>
+
+<p>The <strong>Root</strong> card shows machine-wide rules every agent inherits:
+<strong>Risk marks</strong> (WRITE, CONFIRM, MONEY, PUBLIC, IRREVERSIBLE; read-only marks are not shown), the tools
+<strong>Banned</strong> in unattended runs, and the <strong>settings.json</strong> allow and deny
+rules. It is read-only here; edit these rules in Settings.</p>
+
+<h2>The Armory</h2>
+
+<p>The <strong>Armory</strong> drawer lists everything <strong>Installed on this machine</strong>, with a
+search box. While it is open it takes over the right column in place of the <strong>Root</strong> card. Each item is added either by dragging it onto the sheet (<strong>Release to
+equip</strong>) or by pressing <strong>Equip</strong>; <strong>Unequip</strong> takes it off. For an
+equipped MCP server, press its <strong>Tools ›</strong> button to tick the individual tools it may use
+(<strong>All</strong> / <strong>None</strong>, shown as "n of m tools"); risky ones carry a badge.
+Each server's row in the Armory shows how many tools it has ("n tools").</p>
+
+<h2>First run</h2>
+
+<p>An agent that is still Undecided runs with every tool until you pick <strong>None</strong>, <strong>Chosen</strong>
+or <strong>All</strong> under Tools on the <strong>This agent</strong> card. A loadout belongs to the agent
+everywhere; to give one project extra tools or instructions, add them to that project, not to the
+agent.</p>
+
+<p>Changes apply to new sessions. The agent's gear applies to the chat too, so you can ask questions
+and troubleshoot with the same character that does the Session's work, and the same loadout governs
+scheduler jobs and Tasks. Skills only come inside packs: an agent can use a skill only if one of its
+packs carries it.</p>
+<p>Every session's chat can always reach Session Manager's own tools, such as queueing work and
+replying to other projects, plus bilko.run publishing when it is installed, even if the agent's gear
+doesn't list them. If a tool the agent asks for is missing, the chat says so with a
+<strong>Gear:</strong> notice instead of quietly going without it.</p>
+
+<h2>Actions — a favorite agent, one click away</h2>
+
+<p>Once an agent is written the way you like it, you can turn it into a button. Give the agent a
+project — one specific project, or every project — and a short opening instruction, and it appears
+as its own button under <strong>Hot keys</strong> in the project sidebar, below "+ New Session."</p>
+
+<p>Pressing that button isn't a shortcut around Sessions — it starts a brand-new one, the same way
+"+ New Session" does. It just skips the typing: the agent you scoped becomes the Session's Agent,
+its connected Mission becomes the Session's Mission, and the instruction you wrote becomes the
+opening goal. The button's label is the agent's name unless you give it a shorter one.</p>
+
+<h2>Project Video tools — a project's own video makers</h2>
+
+<p>A Project Video tool is the same kind of button, made for videos. It belongs to one project
+only. You'll find it in that project's Project Home, under <strong>Videos</strong>, and nowhere
+else. Other projects never see it.</p>
+
+<p>Pressing it works like any Action: it starts one new Session, with the tool's agent, Mission
+and opening goal already filled in. The agent then builds the video for that project. A
+<strong>Voice</strong> menu beside the tool picks who narrates. Leave it on
+<strong>Default</strong> to use the agent's own voice; the Voices view in Videos lets you hear
+each choice first.</p>
+
+<p>A tool can also ask for your review first. Then the agent stops halfway and saves a draft for
+you, such as the script and a storyboard picture. You check it in Project Home › Videos and click
+Approve or Ask for changes. No agent can make that choice for you. Only after you approve
+does the agent build and save the final video. If that approved final run fails, a
+<strong>Retry final run</strong> button appears so you can start it again.</p>
+
+<aside class="manual-analogy"><strong>Think of it like this:</strong> the review step is a sign-off
+on the storyboard. The crew doesn't shoot the film until the director says yes.</aside>
+
+<div class="manual-takeaways">
+  <h2>What you learned</h2>
+  <ul>
+    <li>Session Manager comes with one agent, sm. It takes on a different Mission for each kind of
+    work, and you set its model and effort once, in sm.</li>
+    <li>Old agent files you never edited were backed up and removed. Edited ones were kept.
+    Missions do their work now, but an old file whose name is not a Mission, such as
+    <code>architect</code>, still runs when a work order or tool names it.</li>
+    <li>An agent is what a run can reach. A Mission is the job. The Agents page shows both, plus a
+    Tools view of who can use what. Missions and Tools are read-only.</li>
+    <li>claude is built in, is allowed everything and has no file. Its page shows the four layers a
+    session starts with, and a token number measured from the latest session.</li>
+    <li>You can still write your own agent: a plain text file with a name, a description,
+    instructions, and an optional model.</li>
+    <li>Models differ in price and power: cheap models for simple, read-only work; Opus for real
+    judgment calls.</li>
+    <li>An agent lives on your machine and is edited in one place; a project adds its own instructions,
+    MCP servers and skills to any agent working there, but never changes the agent.</li>
+    <li>A Mission sets what kind of work a Session is and what it reads before your goal; you
+    connect an agent to a Mission on the agent itself.</li>
+    <li>Scoping an agent to a project turns it into a one-click Action button — a shortcut to a
+    normal new Session, never a second way to create one.</li>
+    <li>A Project Video tool belongs to one project and shows only in its Project Home › Videos; a
+    tool with review waits for your approval before it saves the final video.</li>
+  </ul>
+</div>
+
+<p class="manual-next">Next up: <a href="#house-rules">House rules — instructions, settings and permissions</a></p>

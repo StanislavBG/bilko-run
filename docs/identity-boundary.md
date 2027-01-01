@@ -25,7 +25,7 @@ on the dirty ones.
 `scripts/identity-guard.sh` reads the forbidden strings from a local deny-list that is
 never committed. The path is `$BILKO_IDENTITY_DENYLIST`, default
 `~/.config/bilko/identity-denylist`, mode 600, one string per line. Matching is
-case-insensitive. Output names files and entry numbers, never the matched text.
+case-insensitive. Identity output names files and entry numbers, never the matched text.
 
 An entry written `word:<string>` matches only as a whole word, so a longer word that
 contains the string stays allowed. The tree scan leaves `*.wasm` out of these entries,
@@ -37,14 +37,20 @@ name. The deny-list holds the owner's email, surname and first name. The first n
 |---|---|
 | `pre-commit` | staged added lines, and an author or committer identity, that match |
 | `commit-msg` | a commit message that matches |
-| `pre-push` | pushed commits whose added lines or messages match. Matching identities only warn, because commits made before the persona identity carry the personal email. |
+| `pre-push` | pushed commits whose added lines or messages match. Matching identities only warn, because commits made before the persona identity carry the personal email. Also a push of local `main` to the remote `main` with more than one new commit, or with a count git cannot work out. |
+
+The `main` check in `pre-push` is not about identity: it stops a push from publishing work
+other plans parked on local `main`. It runs without a deny-list too. Pushes of `HEAD:main`,
+`<sha>:main` and other branches skip it, and `BILKO_PUSH_WHOLE_MAIN=1` turns the refusal
+into a warning. See [`repo-writers.md`](repo-writers.md), rule 1.
 
 To set up a machine:
 
 1. Write the deny-list file.
-2. Run `pnpm hooks:install`. Hooks live in the shared hooks dir, so this covers every
-   worktree. The hooks run a copy of the guard, so re-run the install after you change
-   the guard.
+2. Run `pnpm hooks:install` (`scripts/install-git-hooks.sh`). Hooks live in the shared
+   hooks dir, so this covers every worktree. The hooks run a copy of the guard, so a
+   change to `scripts/identity-guard.sh` takes effect only after you re-run
+   `scripts/install-git-hooks.sh`.
 
 To audit the tree, run `pnpm identity:scan`. It checks binary files as well as text and
 exits 1 on any hit. Its pass line gives the number of deny-list entries it checked.

@@ -90,7 +90,7 @@ describe('identity-guard.sh', () => {
     commitFile('leak.md', `${EMAIL}\n`);
     git('rm', '-q', 'leak.md');
     git('commit', '-q', '--no-verify', '-m', 'remove');
-    const r = guard(['pre-push', 'origin'], { input: `refs/heads/main ${git('rev-parse', 'HEAD')} refs/heads/main ${base}\n` });
+    const r = guard(['pre-push', 'origin'], { input: `HEAD ${git('rev-parse', 'HEAD')} refs/heads/main ${base}\n` });
     expect(r.status).toBe(1);
     expect(r.out).toContain('leak.md: 1 line(s), deny-list entry #1');
   });
@@ -178,7 +178,7 @@ describe('identity-guard.sh', () => {
       git('remote', 'add', 'origin', join(dir, 'remote.git'));
       git('push', '-q', '--no-verify', 'origin', 'main');
       const base = git('rev-parse', 'HEAD');
-      const push = () => guard(['pre-push', 'origin'], { input: `refs/heads/main ${git('rev-parse', 'HEAD')} refs/heads/main ${base}\n` });
+      const push = () => guard(['pre-push', 'origin'], { input: `HEAD ${git('rev-parse', 'HEAD')} refs/heads/main ${base}\n` });
       commitFile('ok.md', `${LONGER}\n`);
       expect(push().status).toBe(0);
       commitFile('leak.md', `${NAME}\n`);
@@ -215,6 +215,135 @@ describe('identity-guard.sh', () => {
       writeFileSync(denylist, `word:\nWORD:  \n${SURNAME}\n`);
       expect(staged('anything').status).toBe(0);
       expect(staged(SURNAME).status).toBe(1);
+    });
+  });
+
+  describe('pre-push of local main as a whole', () => {
+    const MAIN = 'refs/heads/main';
+    let base: string;
+
+    const head = () => git('rev-parse', 'HEAD');
+    const line = (localRef = MAIN, remoteRef = MAIN, remoteSha = base) => `${localRef} ${head()} ${remoteRef} ${remoteSha}\n`;
+    const push = (input: string, env?: Record<string, string>) => guard(['pre-push', 'origin'], { input, env });
+    const addCommits = (n: number) => {
+      for (let i = 1; i <= n; i++) git('commit', '-q', '--no-verify', '--allow-empty', '-m', `parked ${i}.`);
+    };
+
+    beforeEach(() => {
+      base = head();
+    });
+
+    it('refuses more than one commit, listing them and the way to ship only your own', () => {
+      addCommits(2);
+      const r = push(line());
+      expect(r.status).toBe(1);
+      expect(r.out).toContain('2 commits');
+      expect(r.out).toContain(`${git('rev-parse', '--short', 'HEAD')} parked 2.`);
+      expect(r.out).toContain(`${git('rev-parse', '--short', 'HEAD~1')} parked 1.`);
+      expect(r.out).toContain('<sha>:main');
+      expect(r.out).toContain('throwaway worktree');
+      expect(r.out).toContain('docs/repo-writers.md');
+    });
+
+    it('lists at most 20 commits but names the full count', () => {
+      addCommits(22);
+      const r = push(line());
+      expect(r.status).toBe(1);
+      expect(r.out).toContain('22 commits');
+      expect(r.out.match(/parked \d+\./g)).toHaveLength(20);
+    });
+
+    it('refuses when the count cannot be worked out', () => {
+      addCommits(1);
+      for (const remoteSha of [ZERO, 'd'.repeat(40)]) {
+        const r = push(line(MAIN, MAIN, remoteSha));
+        expect(r.status, remoteSha).toBe(1);
+        expect(r.out).toContain('cannot count');
+        expect(r.out).toContain('docs/repo-writers.md');
+      }
+    });
+
+    it('refuses with no deny-list and with an empty one', () => {
+      addCommits(2);
+      const missing = { BILKO_IDENTITY_DENYLIST: join(dir, 'missing') };
+      expect(push(line(), missing).status).toBe(1);
+      expect(push(line('HEAD'), missing).status).toBe(0);
+      writeFileSync(denylist, '\n# only comments\n');
+      expect(push(line()).status).toBe(1);
+      expect(push(line('HEAD')).status).toBe(0);
+    });
+
+    it('checks every stdin line, not only the first', () => {
+      addCommits(2);
+      expect(push(line('refs/heads/x', 'refs/heads/x') + line()).status).toBe(1);
+    });
+
+    it('lets BILKO_PUSH_WHOLE_MAIN=1 through with a warning, and no other value', () => {
+      addCommits(2);
+      const r = push(line(), { BILKO_PUSH_WHOLE_MAIN: '1' });
+      expect(r.status).toBe(0);
+      expect(r.out).toContain('warning');
+      expect(r.out).toContain('BILKO_PUSH_WHOLE_MAIN');
+      expect(push(line(MAIN, MAIN, ZERO), { BILKO_PUSH_WHOLE_MAIN: '1' }).status).toBe(0);
+      expect(push(line(), { BILKO_PUSH_WHOLE_MAIN: '0' }).status).toBe(1);
+    });
+
+    it('still runs the identity checks on every line, override or not', () => {
+      const clean = line();
+      commitFile('leak.md', `${EMAIL}\n`);
+      const one = push(clean + line());
+      expect(one.status).toBe(1);
+      expect(one.out).toContain('leak.md: 1 line(s), deny-list entry #1');
+      addCommits(1);
+      const r = push(clean + line(), { BILKO_PUSH_WHOLE_MAIN: '1' });
+      expect(r.status).toBe(1);
+      expect(r.out).toContain('leak.md: 1 line(s), deny-list entry #1');
+    });
+
+    it('allows one new commit, other refs at any count, a deletion and an empty stdin', () => {
+      addCommits(1);
+      expect(push(line()).status).toBe(0);
+      addCommits(2);
+      for (const input of [
+        line('HEAD'),
+        line(head()),
+        line('refs/heads/x'),
+        line(MAIN, 'refs/heads/x'),
+        line('refs/heads/x', 'refs/heads/x', ZERO),
+        `(delete) ${ZERO} ${MAIN} ${base}\n`,
+        '',
+      ]) {
+        const r = push(input);
+        expect(r.status, input).toBe(0);
+        expect(r.out, input).toBe('');
+      }
+    });
+
+    it('refuses a real `git push origin main` through the installed hook, leaving the remote unchanged', () => {
+      const remote = join(dir, 'remote.git');
+      git('init', '-q', '--bare', remote);
+      git('remote', 'add', 'origin', remote);
+      git('push', '-q', '--no-verify', 'origin', 'main');
+      mkdirSync(join(repo, 'scripts'));
+      for (const f of ['identity-guard.sh', 'install-git-hooks.sh']) {
+        copyFileSync(join(__dirname, '../scripts', f), join(repo, 'scripts', f));
+      }
+      const env = { ...process.env, ...isolatedGit, BILKO_IDENTITY_DENYLIST: denylist };
+      const run = (cmd: string, ...args: string[]) => spawnSync(cmd, args, { cwd: repo, encoding: 'utf-8', timeout: 15_000, env });
+      expect(run('bash', 'scripts/install-git-hooks.sh').status).toBe(0);
+      const remoteMain = () => git('--git-dir', remote, 'rev-parse', MAIN);
+
+      addCommits(2);
+      const refused = run('git', 'push', 'origin', 'main');
+      expect(refused.status).not.toBe(0);
+      expect(refused.stderr).toContain('2 commits');
+      expect(remoteMain()).toBe(base);
+
+      // The same commits by sha are a deliberate push, and then one more on main is fine.
+      expect(run('git', 'push', 'origin', `${head()}:${MAIN}`).status).toBe(0);
+      addCommits(1);
+      expect(run('git', 'push', 'origin', 'main').status).toBe(0);
+      expect(remoteMain()).toBe(head());
     });
   });
 

@@ -6,10 +6,14 @@
 # untracked deny-list, one per line ($BILKO_IDENTITY_DENYLIST, default
 # ~/.config/bilko/identity-denylist; blank and `#` lines are skipped). Matching
 # is case-insensitive and fixed-string. A `word:<string>` entry matches only as
-# a whole word, for a string that longer allowed words contain. Output names
-# files, line counts and the deny-list entry number, never the matched text, so
-# the guard cannot leak what it guards. No deny-list means nothing to check: it
-# says so and exits 0.
+# a whole word, for a string that longer allowed words contain. Identity output
+# names files, line counts and the deny-list entry number, never the matched
+# text, so the guard cannot leak what it guards. No deny-list means no identity
+# to check: it says so and exits 0.
+#
+# pre-push also refuses to push local main as a whole when it is more than one
+# commit ahead of the remote (docs/repo-writers.md, rule 1). That check needs no
+# deny-list. BILKO_PUSH_WHOLE_MAIN=1 turns the refusal into a warning.
 #
 # Modes (scripts/install-git-hooks.sh installs the first three as git hooks):
 #   pre-commit          block staged added lines, and an author/committer
@@ -17,7 +21,9 @@
 #   commit-msg <file>   block a commit message that matches
 #   pre-push <remote>   block pushed commits whose added lines or messages
 #                       match; warn (only) on author/committer identities,
-#                       since older commits predate the persona identity
+#                       since older commits predate the persona identity.
+#                       Refuse refs/heads/main -> refs/heads/main with more than
+#                       one new commit, or with a count git cannot work out
 #   tree [<rev>]        list tracked files, binary ones included, that match
 #                       (CI, audits); exit 1 on any hit
 set -euo pipefail
@@ -30,6 +36,48 @@ case $mode in
   pre-commit|commit-msg|pre-push|tree) ;;
   *) echo "usage: identity-guard.sh pre-commit | commit-msg <file> | pre-push <remote> | tree [<rev>]" >&2; exit 2 ;;
 esac
+
+# check_whole_main < pre-push stdin: fail if a line pushes local main to the
+# remote main with more than one new commit. HEAD:main and <sha>:main name their
+# commit on purpose, so they are not checked.
+check_whole_main() {
+  local local_ref local_sha remote_ref remote_sha count what refused=0
+  while read -r local_ref local_sha remote_ref remote_sha; do
+    [[ $local_ref == refs/heads/main && $remote_ref == refs/heads/main ]] || continue
+    [[ $local_sha =~ ^0+$ ]] && continue
+    # An all-zero or unfetched remote sha makes rev-list fail: no count.
+    count=$(git rev-list --count "$remote_sha..$local_sha" 2>/dev/null </dev/null) || count=
+    if [[ -n $count ]]; then
+      [[ $count -le 1 ]] && continue
+      what="local main is $count commits ahead of the remote main"
+    else
+      what="cannot count the commits local main would add to the remote main (run git fetch first)"
+    fi
+    if [[ ${BILKO_PUSH_WHOLE_MAIN:-} == 1 ]]; then
+      echo "identity-guard: warning: $what; pushing all of it because BILKO_PUSH_WHOLE_MAIN=1." >&2
+      continue
+    fi
+    refused=1
+    echo "identity-guard: push of local main refused: $what." >&2
+    if [[ -n $count ]]; then
+      git log -n 20 --format='  %h %s' "$remote_sha..$local_sha" </dev/null >&2 || true
+      [[ $count -gt 20 ]] && echo "  ... and $((count - 20)) more" >&2
+    fi
+  done
+  [[ $refused -eq 0 ]] && return 0
+  cat >&2 <<'EOF'
+Pushing main as a whole also publishes work that other plans parked there.
+Ship only your own commit: put it on a fresh origin/main in a throwaway worktree
+and run git push origin <sha>:main from there. See docs/repo-writers.md.
+If every commit on local main is meant to go live, set BILKO_PUSH_WHOLE_MAIN=1.
+EOF
+  return 1
+}
+
+if [[ $mode == pre-push ]]; then
+  pushes=$(cat) # kept for the identity checks below, which read the same lines
+  check_whole_main <<<"$pushes" || exit 1
+fi
 
 if [[ ! -r $denylist ]]; then
   echo "identity-guard: no deny-list at $denylist; skipping $mode" >&2
@@ -136,6 +184,7 @@ case $mode in
     remote=${1:-origin}
     blocked=0
     while read -r local_ref local_sha remote_ref remote_sha; do
+      [[ -z $local_sha ]] && continue # an empty stdin still yields one empty line
       [[ $local_sha =~ ^0+$ ]] && continue # deleting a ref publishes nothing
       if [[ ! $remote_sha =~ ^0+$ ]] && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
         range=("$remote_sha..$local_sha")
@@ -154,7 +203,7 @@ case $mode in
       if [[ $ident -gt 0 ]]; then
         echo "identity-guard: warning: $ident pushed commit(s) on $local_ref carry a deny-listed author/committer identity (see docs/identity-boundary.md, \"Older revisions\")." >&2
       fi
-    done
+    done <<<"$pushes"
     if [[ $blocked -eq 1 ]]; then
       advice
       exit 1

@@ -6,7 +6,7 @@ Goal: `git status -sb` prints `## main...origin/main`, with no ahead or behind c
 
 ## Rules
 
-1. Never push local `main` as a whole unless `git status -sb` shows only your own commits ahead and nothing behind. Pushing more publishes other plans' unvalidated work.
+1. Never push local `main` as a whole unless `git status -sb` shows only your own commits ahead and nothing behind. Pushing more publishes other plans' unvalidated work. The `pre-push` hook enforces this: it refuses `git push origin main` when local `main` is more than one commit ahead of the remote, or when it cannot count the commits. To ship only your own commit, push `<sha>:main` from a throwaway worktree (rule 3). When every commit is meant to go live, set `BILKO_PUSH_WHOLE_MAIN=1`; the hook then only warns. Installing the hook: [`identity-boundary.md`](identity-boundary.md#the-guard).
 2. When local `main` drifts, run `bash scripts/sync-local-main.sh --dry-run`, then `bash scripts/sync-local-main.sh`. It drops commits already on `origin/main`, keeps unshipped work on top in order and saves the old tip as `backup/main-pre-sync`. It never pushes.
 3. A new publisher copies `build_seed_commit`, `seed_commit_ok` and `mirror_to_local_main` from `scripts/blog-seed.sh`: one guarded commit built on a fresh `origin/main` in a throwaway worktree, pushed as `<sha>:main`, rebuilt on a push race. It ends with `bash scripts/sync-local-main.sh --no-push` in the live checkout (releasing `.git/blog-seed.lock` first if it holds it). It never cherry-picks onto local `main`: that makes a twin (the same patch under another sha) and leaves local `main` diverged.
 

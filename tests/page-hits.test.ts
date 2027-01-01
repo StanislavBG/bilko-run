@@ -13,6 +13,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { initDb, dbRun, dbAll } from '../server/db.js';
 import { registerPageHitRecorder, flushPageHits, slugFromPath, stableVisitorId, sessionCookie, recordPageHit, backfillVisitorClass, backfillKnownLinkFetchers, isKnownLinkFetcherIp, resetProbeVisitorCache, BURST_HITS, BURST_WINDOW_MS } from '../server/page-hits.js';
+import { tagAppBackend } from '../server/app-backends/http.js';
 
 const app = Fastify({ logger: false });
 registerPageHitRecorder(app, { flush: false });
@@ -108,6 +109,28 @@ describe('page hit recorder', () => {
     expect(r).toHaveLength(2);
     expect(r[0].visitor_hash).toMatch(/^[0-9a-f]{16}$/);
     expect(r[0].visitor_hash).toBe(r[1].visitor_hash);
+  });
+});
+
+describe('page hit recorder and app backends', () => {
+  it('skips HTML answered by an in-process app backend, but records an untagged HTML page', async () => {
+    const local = Fastify({ logger: false });
+    registerPageHitRecorder(local, { flush: false });
+    local.get('/projects/demo-app/api/embed', {
+      onRequest: async (req) => { tagAppBackend(req, 'demo-app'); },
+    }, async (_req, reply) => reply.type('text/html').send('<html>embed</html>'));
+    local.get('/projects/demo-app/', async (_req, reply) => reply.type('text/html').send('<html>page</html>'));
+    await local.ready();
+
+    const embed = await local.inject({ method: 'GET', url: '/projects/demo-app/api/embed', headers: { 'user-agent': CHROME } });
+    const page = await local.inject({ method: 'GET', url: '/projects/demo-app/', headers: { 'user-agent': CHROME } });
+    expect(embed.statusCode).toBe(200);
+    expect(embed.headers['content-type']).toContain('text/html');
+    expect(page.statusCode).toBe(200);
+    await settle();
+    await flushPageHits();
+    expect((await rows()).map((r) => r.path)).toEqual(['/projects/demo-app/']);
+    await local.close();
   });
 });
 

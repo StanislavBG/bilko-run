@@ -43,6 +43,11 @@ export function appBackendSlugOf(req: object): string | undefined {
   return forwardedSlug.get(req);
 }
 
+/** File a request that an in-process app answers under its slug too. */
+export function tagAppBackend(req: object, slug: string): void {
+  forwardedSlug.set(req, slug);
+}
+
 const MATCH_CONSTRAINT = 'appBackend';
 const MATCHED = 'matched';
 const ROUTE = '/projects/:slug/api/*';

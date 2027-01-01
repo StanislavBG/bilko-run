@@ -10,6 +10,7 @@ import {
   registerEgressMeter, setStaticKnownSlugs, flushEgress, topEgress, topStaticAssets,
   topEgressBySlug, earliestEgressDate,
 } from '../server/egress.js';
+import { tagAppBackend } from '../server/app-backends/http.js';
 
 const app = Fastify({ logger: false });
 // flush:false — no background timer in tests; we flush explicitly.
@@ -329,6 +330,28 @@ describe('static egress meter', () => {
 
     const assets = await dbAll<{ path: string }>('SELECT path FROM static_asset_daily');
     expect(assets).toHaveLength(0);
+  });
+
+  it('records a request tagged by an in-process app under app-backend:<slug>, never as static', async () => {
+    const local = Fastify({ logger: false });
+    registerEgressMeter(local, { flush: false });
+    const body = '<html>é embed</html>';
+    local.get('/projects/demo-app/api/embed', {
+      onRequest: async (req) => { tagAppBackend(req, 'demo-app'); },
+    }, async (_req, reply) => reply.type('text/html').send(body));
+    await local.ready();
+
+    const res = await local.inject({ method: 'GET', url: '/projects/demo-app/api/embed' });
+    expect(res.statusCode).toBe(200);
+    await flushEgress();
+
+    const rows = await dbAll<{ route: string; requests: number; bytes: number }>(
+      'SELECT route, requests, bytes FROM api_egress_daily',
+    );
+    expect(rows.map((r) => r.route)).toEqual(['app-backend:demo-app']);
+    expect(Number(rows[0].requests)).toBe(1);
+    expect(Number(rows[0].bytes)).toBe(Buffer.byteLength(body));
+    await local.close();
   });
 });
 

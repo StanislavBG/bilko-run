@@ -24,7 +24,7 @@ Zero code, zero config. The host injects a small beacon script (`BEACON_JS`, `se
 
 - **Pageviews** on load and on every SPA navigation (`pushState`, `replaceState`, `popstate`) → `POST /api/analytics/pageview`. Routes under `/admin` are skipped.
 - **Clicks** on `a`, `button`, `[role=button]`, `summary`, `input[type=submit|button]` and anything with `data-track` → `POST /api/analytics/click`. Each click records path, tag, element id, label, href (query and hash stripped) and the `data-track` name.
-- **Server page hits.** The server also logs each HTML request itself (`page_hits`), so even a page where scripts fail shows up.
+- **Server page hits.** The server also logs each HTML request itself (`page_hits`), so even a page where scripts fail shows up. API responses of app backends (`/projects/<slug>/api/*`, forwarded or answered in process) are not page hits.
 - All of it is stitched into one session by the `bilko_vid` / `bilko_sid` cookies (section 2).
 
 Labels are scrubbed in the browser: emails become `[email]`, runs of 6+ digits become `#`, labels are cut at 80 characters.

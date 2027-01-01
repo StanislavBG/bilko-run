@@ -8,6 +8,7 @@ import { readSessionIds } from './session-identity.js';
 import { isInternalRequest } from './internal-traffic.js';
 import { verifyClerkToken, ADMIN_EMAILS } from './clerk.js';
 import { isProbePath } from './non-page-paths.js';
+import { appBackendSlugOf } from './app-backends/http.js';
 
 // Server-side page-hit recorder: logs every HTML document response, so pages
 // that never run client JS (static-path apps) still show up in observability.
@@ -524,6 +525,8 @@ export async function backfillKnownLinkFetchers(): Promise<number> {
 export function registerPageHitRecorder(app: FastifyInstance, opts: { flush?: boolean } = {}): void {
   app.addHook('onResponse', async (req, reply) => {
     try {
+      // An app backend's API response is not a bilko.run page view, even when it is HTML.
+      if (appBackendSlugOf(req)) return;
       const path = req.url.split('?')[0];
       const isMcp = req.method === 'POST' && path === '/mcp';
       // /buy/ is recorded for GET (confirm page) and POST (opens the Stripe session).

@@ -3,8 +3,9 @@
 #
 # Entrypoint for Burrow's blog drafter. Plain code gathers, the model writes (Portfolio RULE-17):
 #   1 scripts/blog-subjects.ts picks the candidates (public, off cooldown).
-#   2 scripts/blog-draft-gather.ts gather: each candidate's listing, commits and diff summary since
-#     its last post (gh api) and a screenshot of its bilko.run page, into <abs_dir>/artifacts/gather/.
+#   2 scripts/blog-draft-gather.ts gather: each candidate's listing (live project list), commits and
+#     diff summary since its last post (gh api) and a screenshot of its bilko.run page, into
+#     <abs_dir>/artifacts/gather/. Candidates with no listing and no commits are left out.
 #   3 one pinned, no-tool claude call (a Session Manager Task via scripts/claude-task.ts) answers JSON.
 #   4 scripts/blog-draft-gather.ts apply: re-checks the subject against the candidates and writes
 #     post.md and images/ from the reply; then the post shape, subject and readability checks run.
@@ -113,8 +114,17 @@ rm -rf "$OUT/images" "$GATHER_DIR" && mkdir -p "$GATHER_DIR" || fail "cannot cre
 printf '%s\n' "$SUBJECTS" > "$ART/subjects.json"
 GATHER_ARGS=(--root "$REPO_ROOT" --subjects "$ART/subjects.json" --out "$GATHER_DIR" --slot "$SLOT")
 [[ -n "${BLOG_DRAFT_CONTEXT:-}" ]] && GATHER_ARGS+=(--context "$BLOG_DRAFT_CONTEXT")
-GATHER_OUT="$(timeout "$GATHER_TIMEOUT" npx tsx scripts/blog-draft-gather.ts gather "${GATHER_ARGS[@]}" 2>&1)" \
-  || fail "could not gather the scan input: $GATHER_OUT"
+GATHER_OUT="$(timeout "$GATHER_TIMEOUT" npx tsx scripts/blog-draft-gather.ts gather "${GATHER_ARGS[@]}" 2> "$ART/gather-stderr.txt")"
+RC=$?
+cat "$ART/gather-stderr.txt" >&2
+if [[ $RC -eq 3 ]]; then
+  printf '{"status":"skipped","reason":"%s"}\n' "$(bp_json_escape "$GATHER_OUT")" > "$OUT/result.json"
+  echo "[blog-draft] skipped: $GATHER_OUT"
+  exit 0
+fi
+[[ $RC -eq 0 ]] || fail "could not gather the scan input (exit $RC): $GATHER_OUT $(tail -c 1000 "$ART/gather-stderr.txt")"
+# gather takes candidates without facts out of the plan; the prompt must not offer them.
+SUBJECTS="$(cat "$ART/subjects.json")"
 [[ -f "$GATHER_DIR/gather.json" ]] || fail "gather wrote no gather.json"
 
 AUTHORED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"

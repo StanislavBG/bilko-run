@@ -1,13 +1,14 @@
 import { describe, it, expect, vi } from 'vitest';
 import { tsxNodeArgs } from './helpers/tsx-node';
-import { execFileSync } from 'node:child_process';
-import { writeFileSync, mkdtempSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   analyzeReadability,
   findProjectLinkIssues,
+  mergeProjectLinks,
   checkLiveLinks,
   collectHttpsLinks,
   stripFigures,
@@ -239,6 +240,40 @@ describe('findProjectLinkIssues', () => {
       TEST_REGISTRY,
     );
     expect(issues).toEqual([]);
+  });
+
+  it('accepts the live list url of a static-path project, and a project only the live list has', () => {
+    const registry = mergeProjectLinks(
+      [{ slug: 'session-manager', host: { kind: 'static-path', path: '/projects/session-manager/' } }],
+      [
+        { slug: 'session-manager', url: 'https://bilko.run/products/session-manager' },
+        { slug: 'hatch-day', url: 'https://bilko.run/projects/hatch-day/' },
+      ],
+    );
+    const issues = (url: string) => findProjectLinkIssues(`Try it at ${url} today.`, registry);
+    expect(issues('https://bilko.run/products/session-manager')).toEqual([]);
+    expect(issues('https://bilko.run/projects/session-manager/')).toEqual([]);
+    expect(issues('https://bilko.run/projects/hatch-day/')).toEqual([]);
+    expect(issues('https://bilko.run/products/hatch-day')).toHaveLength(1);
+    expect(issues('https://bilko.run/projects/not-a-real-project/')).toHaveLength(1);
+  });
+
+  it('the CLI accepts the Session Manager product page even when the live list is unavailable', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'blog-links-'));
+    const check = (url: string) => {
+      const file = join(dir, 'post.md');
+      writeFileSync(file, `You can try it today. Go to ${url} and have a look.\n`);
+      const r = spawnSync(process.execPath, tsxNodeArgs(join(__dirname, '../scripts/blog-readability.ts'), file), {
+        encoding: 'utf8', env: { ...process.env, BLOG_CATALOG_URL: 'data:application/json,{}' },
+      });
+      return JSON.parse(r.stdout).linkIssues;
+    };
+    try {
+      expect(check('https://bilko.run/products/session-manager')).toEqual([]);
+      expect(check('https://bilko.run/projects/not-a-real-project/')).toHaveLength(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('flows through analyzeReadability and fails the whole report on an unknown slug', () => {

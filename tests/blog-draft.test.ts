@@ -34,6 +34,9 @@ const CONTEXT = {
   public_projects: [{ slug: 'public-one', name: 'Public One' }, { slug: 'public-two', name: 'Public Two' }],
   blog_posts: [],
 };
+// The live project list (GET /api/projects), passed as a data: URL so no test uses the network.
+const listed = (slug: string) => ({ slug, name: slug, tagline: `About ${slug}`, url: `https://bilko.run/projects/${slug}/`, detail: `Listing text of ${slug}.` });
+const catalogUrl = (...slugs: string[]) => `data:application/json,${encodeURIComponent(JSON.stringify({ projects: slugs.map(listed) }))}`;
 const BRIEF = {
   project: 'public-one',
   angle: 'The v2 release.',
@@ -77,6 +80,7 @@ const text = {
   badslug: draft('public-one', { slug: 'Bad Slug' }),
   foreignimage: draft('public-one', { images: [{ file: 'public-two-home.jpg', alt: 'x', caption: '' }] }),
   skipped: JSON.stringify({ status: 'skipped', reason: 'all projects on cooldown' }),
+  longskip: JSON.stringify({ status: 'skipped', reason: 'No facts to write from. ' + 'x'.repeat(400) }),
   malformed: '{"status": "drafted", "slug": ',
   nojson: 'I could not decide.',
 }[mode];
@@ -106,7 +110,8 @@ fi
 exit "\${FAKE_READABILITY_RC:-0}"
 `;
 
-describe('blog-draft.sh', () => {
+// Each run starts several node processes, which passes vitest's 5 s default on a loaded machine.
+describe('blog-draft.sh', { timeout: 30_000 }, () => {
   let tmp: string;
   let fake: string;
   let out: string;
@@ -149,6 +154,7 @@ describe('blog-draft.sh', () => {
         `FAKE_DRAFTS=${DRAFTS}`,
         `REAL_TSX=${realTsx}`,
         `BLOG_DRAFT_CONTEXT=${join(tmp, 'context.json')}`,
+        ...('BLOG_CATALOG_URL' in extra ? [] : [`BLOG_CATALOG_URL=${catalogUrl('public-one', 'public-two')}`]),
         `BILKO_SM_ADMIN_API=${join(tmp, 'admin-api.json')}`,
         `BILKO_SM_TASK_SPOOL=${join(tmp, 'spool.jsonl')}`,
         ...Object.entries(extra).map(([k, v]) => `${k}=${v}`),
@@ -405,6 +411,38 @@ describe('blog-draft.sh', () => {
     expect(r.status).toBe(0);
     expect(result()).toEqual({ status: 'skipped', reason: 'all projects on cooldown' });
     expect(existsSync(join(out, 'post.md'))).toBe(false);
+  });
+
+  it('a skip reason over 300 characters is shortened and stays a skip', () => {
+    const r = run('longskip');
+    expect(r.status).toBe(0);
+    expect(result().status).toBe('skipped');
+    expect(result().reason).toMatch(/^No facts to write from\. x+…$/);
+    expect(result().reason).toHaveLength(300);
+  });
+
+  it('a project missing from the registry file gets its listing from the live list', () => {
+    const r = run('drafted');
+    expect(r.status).toBe(0);
+    expect(claudeArgs()).toContain('Listing text of public-one.');
+  });
+
+  it('a first candidate with no listing and no commits is left out; the next one is offered', () => {
+    writeFileSync(join(tmp, 'context.json'), JSON.stringify({
+      ...CONTEXT, public_projects: [{ slug: 'empty-one', name: 'Empty One' }, ...CONTEXT.public_projects],
+    }));
+    const r = run('drafted');
+    expect(r.status).toBe(0);
+    expect(result()).toMatchObject({ status: 'drafted', project: 'public-one' });
+    expect(claudeArgs()).toContain('"candidates":[{"slug":"public-one"');
+    expect(claudeArgs()).toContain('"no_facts":["empty-one"]');
+  });
+
+  it('no candidate with facts: skipped naming them, claude never runs', () => {
+    const r = run('drafted', undefined, { BLOG_CATALOG_URL: catalogUrl() });
+    expect(r.status).toBe(0);
+    expect(result()).toEqual({ status: 'skipped', reason: 'no candidate has a listing or new commits: public-one, public-two' });
+    expect(existsSync(join(fake, 'claude-args.txt'))).toBe(false);
   });
 
   it.each([

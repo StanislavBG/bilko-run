@@ -74,6 +74,8 @@ export interface SubjectPlan {
   candidates: Candidate[];
   /** Only when the draft context has a brief: the one project the post may be about. */
   brief_project?: string;
+  /** Added by blog-draft-gather.ts: candidates it left out because they have no listing and no commits. */
+  no_facts?: string[];
 }
 
 export class SubjectInputError extends Error {}

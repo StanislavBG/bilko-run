@@ -266,6 +266,7 @@ links:                                  # derive from tile_registry host.kind pe
   static-path: "https://bilko.run/projects/<slug>/"   # absolute, TRAILING slash
   external-url: "link the external/GitHub URL directly"
   react-route: "https://bilko.run/products/<slug>"    # absolute
+  session-manager: "https://bilko.run/products/session-manager"  # its card link (GET /api/projects url)
   cross-post: "https://bilko.run/blog/<slug>"         # absolute
   max_ctas_per_post: 1
   absolute_urls_only: true             # owner direction 2026-10-03 — readers must be able to

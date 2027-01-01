@@ -3,10 +3,13 @@
  * Plain-code halves of scripts/blog-draft.sh around its one no-tool model call (RULE-17).
  *
  *   gather --root <repo> --subjects <plan.json> --out <dir> [--context <file>] [--slot <ISO>]
- *     For up to MAX_SUBJECTS candidates: the project's listing (registry), its commits since its
- *     last post and a diff summary (gh api), and one screenshot of its bilko.run page
- *     (scripts/blog-video-capture.ts). Writes <dir>/gather.json and <dir>/shots/<slug>-home.jpg.
- *     A gh or capture failure is recorded as a note, never fatal.
+ *     For up to MAX_SUBJECTS candidates: the project's listing (the live project list, else the
+ *     registry file), its commits since its last post and a diff summary (gh api), and one
+ *     screenshot of its bilko.run page (scripts/blog-video-capture.ts). A candidate with no listing
+ *     and no commits is left out and the next one takes its place (never the brief's project).
+ *     Writes <dir>/gather.json and <dir>/shots/<slug>-home.jpg, and rewrites <plan.json> without the
+ *     left-out candidates, naming them in no_facts. A gh or capture failure is recorded as a note,
+ *     never fatal. Exit 3 (reason on stdout) when no candidate has facts.
  *   apply --reply <stdout file> --subjects <plan.json> --gather <dir> --out <out dir>
  *     Parses the model's JSON reply (its category must be listed in blog.config.yaml) and, for a
  *     draft, writes <out>/post.md, <out>/images/*.jpg and <out>/artifacts/draft-meta.json. Exit 0 drafted, 3 skipped (reason on stdout),
@@ -17,6 +20,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileS
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSON_SCHEMA, load as loadYaml } from 'js-yaml';
+import { loadCatalog, type CatalogEntry } from './blog-catalog.js';
 import { CONFIG_REL, type Candidate, type SubjectPlan } from './blog-subjects.js';
 
 const DEFAULT_CONFIG = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', CONFIG_REL);
@@ -24,6 +28,7 @@ const MAX_SUBJECTS = 3;
 const MAX_COMMITS = 25;
 const MAX_FILES = 40;
 const MAX_IMAGES = 3;
+const MAX_REASON_CHARS = 300;
 export const MAX_IMAGE_BYTES = 220_000;
 const GH_TIMEOUT_MS = 30_000;
 const CAPTURE_TIMEOUT_MS = 180_000;
@@ -76,11 +81,26 @@ function registryEntry(root: string, slug: string): Record<string, unknown> | nu
   }
 }
 
+const hasText = (v: unknown) => typeof v === 'string' && v.trim() !== '';
+
+/** What the prompt may say about a project: the live list's entry, else the registry file's. */
+export function listingOf(live: CatalogEntry | undefined, entry: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (live) {
+    const { slug: _slug, url: _url, share_image_url: _image, offers: _offers, ...listing } = live;
+    if (hasText(listing.detail) || hasText(listing.tagline)) return listing;
+  }
+  if (!entry) return null;
+  const { name, tagline, category, status, listing } = entry;
+  return hasText(tagline) || (isObj(listing) && hasText(listing.detail)) ? { name, tagline, category, status, listing } : null;
+}
+
+const hasFacts = (s: SubjectInput) => s.listing !== null || s.commits.length > 0;
+
 function ref(v: unknown): string | null {
   return typeof v === 'string' && /^[A-Za-z0-9._\/-]{1,100}$/.test(v) && !v.includes('..') ? v : null;
 }
 
-function gatherSubject(root: string, c: Candidate, brief: Record<string, unknown> | null, slot: string): SubjectInput {
+function gatherSubject(root: string, c: Candidate, live: CatalogEntry | undefined, brief: Record<string, unknown> | null, slot: string): SubjectInput {
   const entry = registryEntry(root, c.slug);
   const host = entry && isObj(entry.host) ? entry.host : {};
   const notes: string[] = [];
@@ -92,8 +112,9 @@ function gatherSubject(root: string, c: Candidate, brief: Record<string, unknown
     name: c.name,
     last_covered: c.last_covered,
     since,
-    page_url: `https://bilko.run/projects/${c.slug}/`,
-    listing: entry ? { name: entry.name, tagline: entry.tagline, category: entry.category, status: entry.status, listing: entry.listing } : null,
+    // The card's own link; the capture script only opens bilko.run pages.
+    page_url: live?.url.startsWith('https://bilko.run/') ? live.url : `https://bilko.run/projects/${c.slug}/`,
+    listing: listingOf(live, entry),
     repo: repoOf(host.sourceRepo),
     commits: [],
     diff_summary: null,
@@ -186,17 +207,26 @@ function capture(root: string, all: SubjectInput[], shotsDir: string) {
   }
 }
 
-export function gather(opts: { root: string; plan: SubjectPlan; outDir: string; contextFile?: string; slot: string }): GatherResult {
+export function gather(opts: {
+  root: string; plan: SubjectPlan; catalog: CatalogEntry[]; outDir: string; contextFile?: string; slot: string;
+}): { result: GatherResult; noFacts: string[] } {
   let brief: Record<string, unknown> | null = null;
   if (opts.contextFile) {
     const ctx = JSON.parse(readFileSync(opts.contextFile, 'utf8'));
     if (isObj(ctx) && isObj(ctx.brief)) brief = ctx.brief;
   }
-  const subjects = opts.plan.candidates.slice(0, MAX_SUBJECTS).map((c) => gatherSubject(opts.root, c, brief, opts.slot));
+  const subjects: SubjectInput[] = [];
+  const noFacts: string[] = [];
+  for (const c of opts.plan.candidates) {
+    if (subjects.length === MAX_SUBJECTS) break;
+    const s = gatherSubject(opts.root, c, opts.catalog.find((p) => p.slug === c.slug), brief, opts.slot);
+    if (hasFacts(s) || c.slug === opts.plan.brief_project) subjects.push(s);
+    else noFacts.push(c.slug);
+  }
   capture(opts.root, subjects, path.join(opts.outDir, 'shots'));
   const result: GatherResult = { subjects, brief };
   writeFileSync(path.join(opts.outDir, 'gather.json'), JSON.stringify(result, null, 2) + '\n');
-  return result;
+  return { result, noFacts };
 }
 
 // ── apply ────────────────────────────────────────────────────────────────────
@@ -237,6 +267,14 @@ const line = (v: unknown, key: string, max = 300): string => {
   return s;
 };
 
+/** A skip is a valid answer however long its reason: shorten it, never refuse it. */
+const skipReason = (v: unknown): string => {
+  const s = line(v, 'reason', Infinity);
+  if (s.length <= MAX_REASON_CHARS) return s;
+  console.error(`[blog-draft] full skip reason: ${s}`);
+  return `${s.slice(0, MAX_REASON_CHARS - 1).trimEnd()}…`;
+};
+
 /** The `categories:` list of blog.config.yaml: the only categories a post may use. */
 export function loadCategories(configPath: string): string[] {
   let text: string;
@@ -270,7 +308,7 @@ export function parseReply(text: string, categories: readonly string[]): Reply {
     throw new ReplyError(`reply is not valid JSON: ${(e as Error).message}`);
   }
   if (!isObj(raw)) throw new ReplyError('reply is not a JSON object');
-  if (raw.status === 'skipped') return { status: 'skipped', reason: line(raw.reason, 'reason') };
+  if (raw.status === 'skipped') return { status: 'skipped', reason: skipReason(raw.reason) };
   if (raw.status !== 'drafted') throw new ReplyError(`reply status must be "drafted" or "skipped", got ${JSON.stringify(raw.status)}`);
   const slug = line(raw.slug, 'slug', 80);
   if (!SLUG_RE.test(slug)) throw new ReplyError(`reply slug '${slug}' must be lowercase letters, digits and -`);
@@ -373,7 +411,7 @@ export function apply(opts: { replyFile: string; plan: SubjectPlan; gatherDir: s
   return reply;
 }
 
-function main(): number {
+async function main(): Promise<number> {
   const [cmd, ...args] = process.argv.slice(2);
   const get = (k: string) => (args.includes(k) ? args[args.indexOf(k) + 1] : undefined);
   const usage = () => {
@@ -397,7 +435,17 @@ function main(): number {
     if (!root || !outDir) return usage();
     try {
       mkdirSync(outDir, { recursive: true });
-      gather({ root, plan, outDir, contextFile: get('--context'), slot: get('--slot') ?? new Date().toISOString() });
+      const { result, noFacts } = gather({
+        root, plan, catalog: await loadCatalog(), outDir, contextFile: get('--context'), slot: get('--slot') ?? new Date().toISOString(),
+      });
+      if (noFacts.length > 0) {
+        const candidates = plan.candidates.filter((c) => !noFacts.includes(c.slug));
+        writeFileSync(subjectsFile, JSON.stringify({ ...plan, candidates, no_facts: noFacts }) + '\n');
+      }
+      if (result.subjects.length === 0) {
+        console.log(`no candidate has a listing or new commits: ${noFacts.join(', ')}`);
+        return 3;
+      }
       return 0;
     } catch (e) {
       console.log(`gather failed: ${(e as Error).message}`);
@@ -425,4 +473,4 @@ function main(): number {
   return usage();
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main());
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().then((code) => process.exit(code));

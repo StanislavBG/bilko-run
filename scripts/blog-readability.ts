@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
+import { projectHref, PROJECTS } from '../src/data/projectsRegistry.js';
+import { loadCatalog, type CatalogEntry } from './blog-catalog.js';
 import { parseFigure } from '../src/lib/blogMarkdown.js';
 
 export interface JargonPair {
@@ -28,10 +30,13 @@ export interface LinkIssue {
 
 export interface ProjectRegistryEntry {
   slug: string;
-  host: {
+  /** Absent for a project known only from the live project list. */
+  host?: {
     kind: string;
     path?: string;
   };
+  /** The card's own link (the live list's `url`), always accepted. */
+  url?: string;
 }
 
 export interface ReadabilityReport {
@@ -177,13 +182,13 @@ export function findLinkIssues(markdown: string): LinkIssue[] {
 
 const PROJECT_LINK_RE = /https:\/\/bilko\.run\/(projects|products)\/([a-z0-9-]+)(\/)?/gi;
 
-// Each registered project has exactly one valid link form for its host kind:
+// Besides its card's own link (entry.url), a registered project has one valid form for its host kind:
 // static-path needs /projects/<slug>/ (trailing slash), react-route needs
 // /products/<slug> (no trailing slash). Any other host kind has no valid
 // bilko.run/projects or bilko.run/products form at all.
 function expectedLinkForm(entry: ProjectRegistryEntry): { section: string; trailingSlash: boolean } | null {
-  if (entry.host.kind === 'static-path') return { section: 'projects', trailingSlash: true };
-  if (entry.host.kind === 'react-route') return { section: 'products', trailingSlash: false };
+  if (entry.host?.kind === 'static-path') return { section: 'projects', trailingSlash: true };
+  if (entry.host?.kind === 'react-route') return { section: 'products', trailingSlash: false };
   return null;
 }
 
@@ -199,6 +204,7 @@ export function findProjectLinkIssues(markdown: string, registry: ProjectRegistr
       issues.push({ kind: 'unknown-project-link', text });
       continue;
     }
+    if (text === entry.url) continue;
     const expected = expectedLinkForm(entry);
     const matches =
       expected !== null && section.toLowerCase() === expected.section && Boolean(trailingSlash) === expected.trailingSlash;
@@ -331,13 +337,22 @@ function isMarketingBlocklist(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((v) => typeof v === 'string');
 }
 
-function loadProjectRegistry(): ProjectRegistryEntry[] {
+// The registry file's projects with their card links, overlaid with the live list: the file is a
+// build-time copy, so a project listed since the last build is known only from the live list.
+export function mergeProjectLinks(file: ProjectRegistryEntry[], live: CatalogEntry[]): ProjectRegistryEntry[] {
+  const bySlug = new Map(file.map((p) => [p.slug, p]));
+  for (const { slug, url } of live) bySlug.set(slug, { ...bySlug.get(slug), slug, url });
+  return [...bySlug.values()];
+}
+
+function loadRegistryFile(): ProjectRegistryEntry[] {
   const scriptDir = path.dirname(fileURLToPath(import.meta.url));
   const registryPath = path.join(scriptDir, '..', 'src/data/standalone-projects.json');
   try {
-    const raw = readFileSync(registryPath, 'utf-8');
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed = JSON.parse(readFileSync(registryPath, 'utf-8'));
+    if (!Array.isArray(parsed)) return [];
+    const hrefs = new Map(PROJECTS.map((p) => [p.slug, new URL(projectHref(p), 'https://bilko.run').href]));
+    return parsed.map((p) => ({ ...p, url: hrefs.get(p.slug) }));
   } catch {
     return [];
   }
@@ -401,7 +416,7 @@ async function main(): Promise<number> {
   }
 
   const thresholds = loadThresholdsFromConfig();
-  const projectRegistry = loadProjectRegistry();
+  const projectRegistry = mergeProjectLinks(loadRegistryFile(), await loadCatalog());
   const report = analyzeReadability(markdown, thresholds, projectRegistry);
   console.log(JSON.stringify(report, null, 2));
 

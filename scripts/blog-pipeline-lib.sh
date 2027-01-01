@@ -139,7 +139,7 @@ Subjects (scripts/blog-subjects.ts): ${subjects}${brief_note}
 Scan input (scripts/blog-draft-gather.ts; per candidate: listing, commits since its last post, diff summary, screenshot files):
 $(cat "$gather")
 
-Images: you may use 0-3 of the subject's own "screenshots" files, by exact file name. Do not invent file names. The script copies them and places any you do not reference in the body at its end; to place one yourself, write ![alt](/blog-images/<slug>/<file> "caption").
+Images: you may use 0-3 of the subject's own "screenshots" files, by exact file name. Do not invent file names. The script copies them and places any you do not reference in the body at its end; to place one yourself, write ![alt](/blog-images/<post slug>/<file> "caption"), where <post slug> is the "slug" of your reply, not the project's slug.
 
 REPLY FORMAT: answer with ONE JSON object and nothing else (no prose, no code fence).
 Drafted: {"status":"drafted","slug":"<lowercase-words-with-dashes>","title":"...","excerpt":"<one sentence>","category":"product","project":"<candidate slug>","body":"<markdown body, no frontmatter>","images":[{"file":"<screenshot file>","alt":"...","caption":"..."}]}

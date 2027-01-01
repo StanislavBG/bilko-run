@@ -70,6 +70,9 @@ const text = {
   newcategory: draft('public-one', { category: 'deep-dive' }),
   badcategory: draft('public-one', { category: 'Product Update' }),
   noimage: draft('public-one', { images: [] }),
+  wrongfolder: draft('public-one', { body: 'Body text.\\n\\n![Home](/blog-images/public-one/public-one-home.jpg "Home")' }),
+  wrongfolderunlisted: draft('public-one', { images: [], body: 'Body text.\\n\\n![Home](/blog-images/public-one/public-one-home.jpg)' }),
+  unknownfile: draft('public-one', { body: 'Body text.\\n\\n![Home](/blog-images/public-one/made-up.jpg)' }),
   keepref: draft('public-one', { images: [], body: 'Body text.\\n\\n![Home](/blog-images/shipped-it/public-one-home.jpg)' }),
   badslug: draft('public-one', { slug: 'Bad Slug' }),
   foreignimage: draft('public-one', { images: [{ file: 'public-two-home.jpg', alt: 'x', caption: '' }] }),
@@ -381,6 +384,20 @@ describe('blog-draft.sh', () => {
     const r = run('drafted', undefined, { FAKE_NO_SHOTS: '1' });
     expect(r.status).toBe(1);
     expect(result().error).toContain('image public-one-home.jpg is not a screenshot gathered for public-one');
+  });
+
+  it.each(['wrongfolder', 'wrongfolderunlisted'])('%s: a known image under the project slug is moved to the post slug', (mode) => {
+    const r = run(mode);
+    expect(r.status, r.stderr).toBe(0);
+    const post = readFileSync(join(out, 'post.md'), 'utf8');
+    expect(post.match(/\/blog-images\/[^) "]*/g)).toEqual(['/blog-images/shipped-it/public-one-home.jpg']);
+    expect(readdirSync(join(out, 'images'))).toEqual(['public-one-home.jpg']);
+  });
+
+  it('an unknown image file in the body is still refused', () => {
+    const r = run('unknownfile');
+    expect(r.status).toBe(1);
+    expect(result().error).toContain('image reference /blog-images/public-one/made-up.jpg is not');
   });
 
   it('skipped: exit 0, reason recorded, no post.md', () => {

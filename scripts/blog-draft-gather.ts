@@ -313,13 +313,24 @@ export function writeDraft(reply: DraftReply, gathered: GatherResult, gatherDir:
   const subject = gathered.subjects.find((s) => s.slug === reply.project);
   const allowed = new Set(subject?.screenshots ?? []);
   mkdirSync(path.join(out, 'images'), { recursive: true });
-  let body = reply.body;
+  const addImage = (file: string) => {
+    const src = path.join(gatherDir, 'shots', file);
+    if (!existsSync(src) || statSync(src).size > MAX_IMAGE_BYTES) throw new ReplyError(`image ${file} is missing or over ${MAX_IMAGE_BYTES} bytes`);
+    copyFileSync(src, path.join(out, 'images', file));
+  };
+  const refOf = (file: string) => `/blog-images/${reply.slug}/${file}`;
+  // The model often writes the project's slug as the folder. The file name decides: a gathered
+  // screenshot gets the post's folder; any other reference stays as is for bp_validate_post to refuse.
+  let body = reply.body.replace(/\/blog-images\/[^) "\n]*/g, (found) => {
+    const file = path.posix.basename(found);
+    if (!allowed.has(file)) return found;
+    addImage(file);
+    return refOf(file);
+  });
   for (const im of reply.images) {
     if (!allowed.has(im.file)) throw new ReplyError(`image ${im.file} is not a screenshot gathered for ${reply.project}`);
-    const src = path.join(gatherDir, 'shots', im.file);
-    if (!existsSync(src) || statSync(src).size > MAX_IMAGE_BYTES) throw new ReplyError(`image ${im.file} is missing or over ${MAX_IMAGE_BYTES} bytes`);
-    copyFileSync(src, path.join(out, 'images', im.file));
-    const ref = `/blog-images/${reply.slug}/${im.file}`;
+    addImage(im.file);
+    const ref = refOf(im.file);
     if (!body.includes(ref)) {
       const title = im.caption ? ` "${im.caption.replace(/"/g, "'")}"` : '';
       body += `\n\n![${mdEscape(im.alt)}](${ref}${title})`;

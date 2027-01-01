@@ -57,6 +57,7 @@ import { registerRealtimeRoutes } from './routes/realtime.js';
 import { registerRoomRoutes, suspendRoomTables } from './routes/rooms.js';
 import { handleUpgrade as realtimeHandleUpgrade } from './realtime/relay.js';
 import { handleRoomUpgrade } from './rooms/socket.js';
+import { registerLivescape } from './livescape.js';
 import { registerSecurityHeaders, REQUEST_BODY_ENCODINGS } from './security-headers.js';
 import { registerOgRoutes } from './og-routes.js';
 import { registerRegistryInject } from './registry-inject.js';
@@ -127,6 +128,9 @@ app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (req, body, 
     done(err as Error, undefined);
   }
 });
+
+// Livescape's API answers before CORS: customers' websites call it from any origin.
+await registerLivescape(app);
 
 // CORS — restrict to bilko.run in production
 await app.register(cors, {

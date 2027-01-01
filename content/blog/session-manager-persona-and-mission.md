@@ -2,7 +2,7 @@
 slug: "session-manager-persona-and-mission"
 title: "A Persona and a Mission for Every Claude Code Session"
 excerpt: "Session Manager gives each Claude Code session a persona and a mission, with a scheduler that waits out your token limit so your work resumes on its own."
-category: "Product Update"
+category: "product"
 published: true
 published_at: "2027-01-01T14:42:34.239Z"
 order: 66

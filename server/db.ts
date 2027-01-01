@@ -349,6 +349,13 @@ export async function initDb(): Promise<void> {
       args: ['product', new Date().toISOString(), 'Product Update'],
     },
   ], doneIds);
+  // Two posts drafted before the drafter refused unknown categories were seeded after that move.
+  await applyDataMigrationOnce('2027-01-01-blog-category-two-late-product-update-posts', [
+    {
+      sql: 'UPDATE blog_posts SET category = ?, updated_at = ? WHERE category = ? AND slug IN (?, ?)',
+      args: ['product', new Date().toISOString(), 'Product Update', 'git-viewer-portfolios-point-back', 'session-manager-persona-and-mission'],
+    },
+  ], doneIds);
 
   // One-shot fix for prod rows already seeded with the same-day timestamp
   // before this reschedule landed. WHERE pins both slug and the OLD

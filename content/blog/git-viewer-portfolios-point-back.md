@@ -2,7 +2,7 @@
 slug: "git-viewer-portfolios-point-back"
 title: "Every Git Viewer Portfolio Now Points to Yours"
 excerpt: "Git Viewer's shared portfolios now link back so visitors can build their own, and the $5/yr offer shows up before they even sign in."
-category: "Product Update"
+category: "product"
 published: true
 published_at: "2026-12-28T17:00:00.000Z"
 order: 65

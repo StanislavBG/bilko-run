@@ -247,6 +247,7 @@ export async function initDb(): Promise<void> {
     'STRIPE_SECRET_KEY',
     'STRIPE_WEBHOOK_SECRET',
     'GEMINI_API_KEY',
+    'LIVESCAPE_GEMINI_API_KEY',
     'CLERK_SECRET_KEY',
     'TURSO_AUTH_TOKEN',
     'ANTHROPIC_API_KEY_ACADEMY',

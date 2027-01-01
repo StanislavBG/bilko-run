@@ -15,7 +15,8 @@ suspected leak, or when anyone with access to it leaves.
 |---|---|---|---|
 | `STRIPE_SECRET_KEY` | Stripe | server: charge/refund (`scripts/cost-monitor.ts` reads it as `STRIPE_API_KEY`) | $$$ exfiltrated |
 | `STRIPE_WEBHOOK_SECRET` | Stripe | server: webhook signature verification | spoofed payment events |
-| `GEMINI_API_KEY` | Google | server: every AI call | API quota burned |
+| `GEMINI_API_KEY` | Google | server: every Gemini call except Livescape's | API quota burned |
+| `LIVESCAPE_GEMINI_API_KEY` | Google | `server/livescape.ts` (`registerLivescape`): Livescape's AI generation | API quota burned |
 | `CLERK_SECRET_KEY` | Clerk | server: token verification | impersonation |
 | `TURSO_AUTH_TOKEN` | Turso | server: DB connection | full DB read/write |
 | `ANTHROPIC_API_KEY_ACADEMY` | Anthropic | server: Academy proxy (`/api/academy/ask`) | API quota burned |
@@ -66,6 +67,16 @@ The admin Secrets seed in `server/db.ts` does not list `GITHUB_TOKEN`, `RESEND_A
 2. Render env update + redeploy.
 3. Verify: visit `/projects/headline-grader/`, score a headline, get a non-empty result.
 4. Delete old key from Google AI Studio.
+5. Mark rotated.
+
+### `LIVESCAPE_GEMINI_API_KEY`
+
+Not interchangeable with `GEMINI_API_KEY`: that key belongs to a prepaid Google project, this one to a project with no billing attached, which the free quota needs.
+
+1. Google AI Studio → API keys → create a new key in the Google project that has no billing attached.
+2. Render env update + redeploy.
+3. Verify: on https://bilko.run/projects/livescape/ (published by the Livescape project), sign in and generate one background. If the page is not published, send `POST /projects/livescape/api/generations` with a signed-in session's bearer token and the JSON body `{"prompt":"calm blue waves"}`. It answers 202, not 503 `AI generation is not configured.` A 202 only proves that a key is set, so then `GET /projects/livescape/api/generations/<id>` with the `id` from that answer until `status` is `succeeded`; `failed` comes with the reason in `error`.
+4. Delete the old key in Google AI Studio.
 5. Mark rotated.
 
 ### `CLERK_SECRET_KEY`

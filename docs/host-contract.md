@@ -121,7 +121,7 @@ A `react-route` app's page, route and server file: ~/Projects/Bilko/docs/host-in
 
 **Browser storage is shared.** Every static-path app is served from the one `https://bilko.run` origin, so `localStorage`, `sessionStorage`, IndexedDB and cookies are shared with every other app and with the host's own pages (the host itself keeps `bilko_vid` there: ~/Projects/Bilko/docs/observability.md). Prefix every key with your slug, assume other apps can read it, and keep tokens and secrets out of it.
 
-**The host has one database.** bilko.run has one database, the host's (Turso in production). Bilko-DB, game saves, scores, unlocks, rooms and play currency are shared tables in it, keyed by app or slug. An app reaches them only through the host endpoints above; it cannot query or extend them. Nothing an app writes to the server's disk or memory survives a deploy.
+**The host has one database.** bilko.run has one database, the host's (Turso in production). Bilko-DB, game saves, scores, unlocks, rooms and play currency are shared tables in it, keyed by app or slug. An app reaches them only through the host endpoints above; it cannot query or extend them. The one exception is Livescape: its engine runs inside the host server, uses the host's database connection, and may touch only its own tables, whose names start with `bg_` (~/Projects/Bilko/docs/host-internals.md#sanctioned-app-specific-host-code). Nothing an app writes to the server's disk or memory survives a deploy.
 
 ## Bilko-DB
 

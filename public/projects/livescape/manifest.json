@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "slug": "livescape",
-  "version": "1.0.0",
-  "builtAt": "2027-01-02T19:44:31.351Z",
-  "gitSha": "4ee736d",
+  "version": "1.0.1",
+  "builtAt": "2027-01-02T20:06:21.926Z",
+  "gitSha": "a890c7c",
   "gitBranch": "main",
   "hostKit": {
     "version": "0.13.0"
@@ -14,7 +14,7 @@
   },
   "health": {},
   "bundle": {
-    "sizeBytesGz": 719460,
+    "sizeBytesGz": 719494,
     "fileCount": 54
   }
 }

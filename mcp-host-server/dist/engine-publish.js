@@ -8,9 +8,10 @@
  * stdout is the MCP transport.
  */
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, readlink, realpath, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { ENGINES, checkHost, currentPin, pinEngine } from './engine-pin.js';
 import { assertCallerOwnsSlug } from './ownership.js';
@@ -42,6 +43,8 @@ const HEARTBEAT_MS = 50 * SECOND_MS;
 const CHECKOUT_LOCK_TIMEOUT_MS = 60 * MINUTE_MS;
 const GIT_TIMEOUT_MS = 2 * MINUTE_MS;
 const MAX_ATTEMPTS = 3;
+const LEFTOVER_POLL_MS = 100;
+const LEFTOVER_WAIT_MS = 5 * SECOND_MS;
 const errorText = (e) => (e instanceof Error ? e.message : String(e));
 async function git(cwd, ...args) {
     const { stdout } = await exec('git', args, { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
@@ -66,6 +69,54 @@ function isAlive(pid) {
         return e.code !== 'ESRCH';
     }
 }
+/** Ids of the other processes whose current directory is `root` (a real path) or inside it. */
+async function processesIn(root, procDir) {
+    const entries = await readdir(procDir).catch(() => []);
+    const found = await Promise.all(entries.map(async (name) => {
+        if (!/^[1-9]\d*$/.test(name) || Number(name) === process.pid)
+            return [];
+        // Fails for another user's process and for one that has ended, also when nobody reaped it yet.
+        const link = await readlink(join(procDir, name, 'cwd')).catch(() => '');
+        const cwd = link.replace(/ \(deleted\)$/, '');
+        return cwd === root || cwd.startsWith(root + sep) ? [Number(name)] : [];
+    }));
+    return found.flat();
+}
+/**
+ * Kills what a dead publish left running in the checkout: the children of its checks have their
+ * own process groups and outlive it. Returns once they have ended, or after LEFTOVER_WAIT_MS.
+ * Never throws; what cannot be read or killed is skipped.
+ */
+export async function stopLeftoverProcesses(checkoutDir, procDir = '/proc') {
+    const dir = resolve(checkoutDir);
+    // A process can outlive the checkout folder itself, so a missing one is found through its parent.
+    const root = await realpath(dir)
+        .catch(async () => join(await realpath(dirname(dir)), basename(dir)))
+        .catch(() => undefined);
+    if (root === undefined)
+        return;
+    const seen = new Set();
+    const deadline = performance.now() + LEFTOVER_WAIT_MS;
+    let running;
+    // Looks again every time, so a child started just before its parent was killed is found too.
+    while ((running = await processesIn(root, procDir)).length > 0 && performance.now() < deadline) {
+        for (const pid of running) {
+            seen.add(pid);
+            try {
+                process.kill(pid, 'SIGKILL');
+            }
+            catch {
+                // Already gone, or not ours to stop.
+            }
+        }
+        await delay(LEFTOVER_POLL_MS);
+    }
+    if (seen.size === 0)
+        return;
+    const stopped = [...seen].filter((pid) => !running.includes(pid)).length;
+    const left = running.length > 0 ? `; ${running.length} leftover process(es) still running, continuing` : '';
+    console.error(`[publish_engine] stopped ${stopped} leftover process(es) in ${root}${left}`);
+}
 /**
  * Takes the lock: a directory holding one file named after the owner's process id. The directory
  * is built elsewhere and renamed into place, which fails while another owner's file is in it, so
@@ -80,6 +131,7 @@ async function takeRunLock(checkoutDir) {
     try {
         await writeFile(join(staged, ownerFile), '', 'utf8');
         let tookOver = false;
+        let foundDeadOwner = false;
         for (let attempt = 1;; attempt++) {
             try {
                 await rename(staged, lockDir);
@@ -99,7 +151,11 @@ async function takeRunLock(checkoutDir) {
             for (const name of owners)
                 await unlink(join(lockDir, name)).catch(() => { });
             tookOver = true;
+            if (owners.length > 0)
+                foundDeadOwner = true;
         }
+        if (foundDeadOwner)
+            await stopLeftoverProcesses(checkoutDir);
         // The dead run may have been inside withPublishCheckout; nobody else uses this checkout.
         if (tookOver)
             await rm(`${checkoutDir}.lock`, { recursive: true, force: true });

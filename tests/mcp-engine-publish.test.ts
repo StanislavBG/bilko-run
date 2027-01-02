@@ -1,14 +1,19 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { progressForwarder, publishEngine, type PublishEngineDeps } from '../mcp-host-server/src/engine-publish.js';
+import {
+  progressForwarder,
+  publishEngine,
+  stopLeftoverProcesses,
+  type PublishEngineDeps,
+} from '../mcp-host-server/src/engine-publish.js';
 import type { RegistryProject } from '../mcp-host-server/src/contract/registry.js';
 
 const exec = promisify(execFile);
@@ -132,6 +137,14 @@ function publish(
       ...deps,
     },
   );
+}
+
+const deadPid = (): number => spawnSync(process.execPath, ['-e', '']).pid;
+
+/** The run lock as an earlier publish left it, with one file per owner. */
+async function leaveLock(...owners: (number | string)[]): Promise<void> {
+  await mkdir(`${checkoutDir}.run-lock`, { recursive: true });
+  for (const owner of owners) await writeFile(join(`${checkoutDir}.run-lock`, String(owner)), '', 'utf8');
 }
 
 const stages = (): string[] => [...new Set(progress.map((m) => m.split(':')[0]))];
@@ -318,15 +331,108 @@ describe('publishEngine: lock', () => {
     expect(second?.text).toMatch(/another engine publish is running/);
   });
 
-  it('takes over the lock of a dead process and removes its checkout lock', async () => {
-    const dead = spawnSync(process.execPath, ['-e', '']).pid;
-    await mkdir(`${checkoutDir}.run-lock`, { recursive: true });
-    await writeFile(join(`${checkoutDir}.run-lock`, String(dead)), '', 'utf8');
+  it('takes over the lock of a dead process with no checkout folder, and releases it', async () => {
+    await leaveLock(deadPid());
     await mkdir(`${checkoutDir}.lock`);
+    expect(existsSync(checkoutDir)).toBe(false);
     const result = await publish();
     expect(result.ok).toBe(true);
     expect(existsSync(`${checkoutDir}.run-lock`)).toBe(false);
     expect(existsSync(`${checkoutDir}.lock`)).toBe(false);
+    const second = await publish();
+    expect(second.text).not.toMatch(/already running|another engine publish/);
+    expect(second.ok).toBe(true);
+  });
+});
+
+describe('publishEngine: processes left in the checkout', () => {
+  let sleepers: ChildProcess[];
+
+  /** A process in its own process group, like the children of a check. */
+  function sleeper(cwd: string): ChildProcess {
+    const child = spawn('sleep', ['300'], { cwd, detached: true, stdio: 'ignore' });
+    sleepers.push(child);
+    return child;
+  }
+  const ended = (child: ChildProcess): Promise<boolean> =>
+    vi.waitFor(() => {
+      if (child.signalCode === null) throw new Error('still running');
+      return child.signalCode === 'SIGKILL';
+    });
+  const runs = (child: ChildProcess): boolean =>
+    child.exitCode === null && child.signalCode === null && process.kill(child.pid!, 0);
+
+  beforeEach(async () => {
+    sleepers = [];
+    await mkdir(join(tmp, 'state'));
+    await git(host, 'worktree', 'add', '--detach', checkoutDir);
+  });
+
+  afterEach(() => {
+    for (const child of sleepers) child.kill('SIGKILL');
+  });
+
+  it('stops them, and only them, when it takes over the lock of a dead process', async () => {
+    const sibling = `${checkoutDir}-other`;
+    const removed = join(checkoutDir, 'removed');
+    await mkdir(sibling);
+    await mkdir(removed);
+    const inside = sleeper(checkoutDir);
+    const insideRemoved = sleeper(removed);
+    await rm(removed, { recursive: true });
+    const outside = sleeper(sibling);
+    await leaveLock(deadPid());
+
+    let goneBeforeCheckoutUse = false;
+    const result = await publish(
+      {},
+      {
+        pin: async (...args) => {
+          goneBeforeCheckoutUse = !runs(inside) && !runs(insideRemoved);
+          return fakePin(...args);
+        },
+      },
+    );
+
+    expect(result.ok).toBe(true);
+    expect(goneBeforeCheckoutUse).toBe(true);
+    expect(await ended(inside)).toBe(true);
+    expect(await ended(insideRemoved)).toBe(true);
+    expect(runs(outside)).toBe(true);
+    expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/stopped 2 leftover/));
+  });
+
+  it.each<[string, () => Promise<unknown>, boolean]>([
+    ['is free', async () => {}, true],
+    ['has no owner', () => leaveLock(), true],
+    ['has an unreadable owner', () => leaveLock('not-a-pid'), false],
+    ['is held by a live process', () => leaveLock(process.pid), false],
+  ])('stops nothing when the lock %s', async (_name, prepareLock, ok) => {
+    const inside = sleeper(checkoutDir);
+    await prepareLock();
+    expect((await publish()).ok).toBe(ok);
+    expect(runs(inside)).toBe(true);
+  });
+
+  it('ignores a missing proc directory and a missing checkout folder', async () => {
+    await expect(stopLeftoverProcesses(checkoutDir, join(tmp, 'no-proc'))).resolves.toBeUndefined();
+    await expect(stopLeftoverProcesses(join(tmp, 'nowhere', 'checkout'))).resolves.toBeUndefined();
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('skips itself and vanished entries, and gives up on what it cannot stop', async () => {
+    const proc = join(tmp, 'proc');
+    const aboveEveryPid = '2000000000';
+    await mkdir(join(proc, '1999999999'), { recursive: true });
+    for (const pid of [aboveEveryPid, String(process.pid)]) {
+      await mkdir(join(proc, pid));
+      await symlink(checkoutDir, join(proc, pid, 'cwd'));
+    }
+    const kill = vi.spyOn(process, 'kill');
+    await stopLeftoverProcesses(checkoutDir, proc);
+    expect(new Set(kill.mock.calls.map(([pid]) => pid))).toEqual(new Set([Number(aboveEveryPid)]));
+    expect(console.error).toHaveBeenCalledTimes(1);
+    expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/1 leftover .*still running/));
   });
 });
 

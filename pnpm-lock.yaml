@@ -17,8 +17,8 @@ importers:
         specifier: ^0.1.1
         version: 0.1.1
       '@bilkobibitkov/livescape':
-        specifier: 0.1.4
-        version: 0.1.4(stripe@14.25.0)
+        specifier: 0.1.5
+        version: 0.1.5(stripe@14.25.0)
       '@clerk/backend':
         specifier: ^3.2.3
         version: 3.4.7(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -312,8 +312,8 @@ packages:
     resolution: {integrity: sha512-Rlrev12P8FckOn6F5SlJp9DLAwJFd53+ipYv+AZSG4veOWcA+hjAMpw79e2RJsriCs6hSRUPbkVeHjnM/c0b1A==}
     engines: {node: '>=18.0.0'}
 
-  '@bilkobibitkov/livescape@0.1.4':
-    resolution: {integrity: sha512-tXuhV8a7ScMzBg7cvR8TB33U8WViS2bvpECUV09p/W6zMYCg8IjBVNcrUuwRciu7j3ta0vXyk9kZkgtsISwmjQ==}
+  '@bilkobibitkov/livescape@0.1.5':
+    resolution: {integrity: sha512-jhXgl4IpJWB6fRssBsxMV8peVCdHKi3KnXhtd80IN8B9d/ZdX2z37CNrEzIa0cD/1gXqVM8pXZNOHFF3yxCmLA==}
     engines: {node: '>=22'}
     peerDependencies:
       stripe: '>=14'
@@ -4269,7 +4269,7 @@ snapshots:
       '@octokit/rest': 21.1.1
       p-limit: 6.2.0
 
-  '@bilkobibitkov/livescape@0.1.4(stripe@14.25.0)':
+  '@bilkobibitkov/livescape@0.1.5(stripe@14.25.0)':
     dependencies:
       '@libsql/client': 0.18.0
       dotenv: 18.0.10

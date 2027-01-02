@@ -76,6 +76,19 @@ async function readRecord(file: string): Promise<Record<string, string>> {
   );
 }
 
+// Simulates a concurrent publisher landing a commit on origin/main. Call it from inside `fn`, so
+// it lands after our sync but before our push. Returns the sha it pushed.
+async function pushConcurrentCommit(originDir: string, cloneDir: string): Promise<string> {
+  await exec('git', ['clone', originDir, cloneDir]);
+  await git(cloneDir, ['config', 'user.name', 'Concurrent']);
+  await git(cloneDir, ['config', 'user.email', 'concurrent@example.com']);
+  await writeFile(join(cloneDir, 'concurrent.txt'), 'hourly update\n', 'utf8');
+  await git(cloneDir, ['add', 'concurrent.txt']);
+  await git(cloneDir, ['commit', '-m', 'concurrent hourly publish']);
+  await git(cloneDir, ['push', 'origin', 'main']);
+  return (await git(cloneDir, ['rev-parse', 'HEAD'])).stdout.trim();
+}
+
 let tmp: string;
 
 beforeEach(async () => {
@@ -174,15 +187,7 @@ describe('withPublishCheckout', () => {
     const outcome = await withPublishCheckout(
       { hostRoot: hostDir, checkoutDir, remote: 'origin', branch: 'main' },
       async (root) => {
-        // Simulate a concurrent publisher landing a commit on origin/main
-        // after our sync but before our push.
-        await exec('git', ['clone', originDir, concurrentCloneDir]);
-        await git(concurrentCloneDir, ['config', 'user.name', 'Concurrent']);
-        await git(concurrentCloneDir, ['config', 'user.email', 'concurrent@example.com']);
-        await writeFile(join(concurrentCloneDir, 'concurrent.txt'), 'hourly update\n', 'utf8');
-        await git(concurrentCloneDir, ['add', 'concurrent.txt']);
-        await git(concurrentCloneDir, ['commit', '-m', 'concurrent hourly publish']);
-        await git(concurrentCloneDir, ['push', 'origin', 'main']);
+        await pushConcurrentCommit(originDir, concurrentCloneDir);
 
         await writeFile(join(root, 'fileB.txt'), 'built output\n', 'utf8');
         return { result: 'ok', paths: ['fileB.txt'], message: 'publish fileB' };
@@ -198,6 +203,68 @@ describe('withPublishCheckout', () => {
     const files = (await git(verifyDir, ['ls-tree', '-r', '--name-only', 'HEAD'])).stdout;
     expect(files).toContain('fileB.txt');
     expect(files).toContain('concurrent.txt');
+    // The rebase rewrote our commit; the reported sha must be the one origin has.
+    expect(outcome.sha).toBe((await git(originDir, ['rev-parse', 'main'])).stdout.trim());
+  });
+
+  it('with noRebase, fails at stage "push" on a concurrent push and leaves origin with only the other commit', async () => {
+    const originDir = resolve(tmp, 'origin10.git');
+    const hostDir = resolve(tmp, 'host10');
+    const checkoutDir = resolve(tmp, 'checkout10');
+
+    await makeBareOrigin(originDir);
+    await cloneAndSeed(originDir, hostDir);
+    const seedSha = (await git(originDir, ['rev-parse', 'main'])).stdout.trim();
+
+    let concurrentSha = '';
+    const outcome = await withPublishCheckout(
+      { hostRoot: hostDir, checkoutDir, remote: 'origin', branch: 'main', noRebase: true },
+      async (root) => {
+        concurrentSha = await pushConcurrentCommit(originDir, resolve(tmp, 'concurrent-clone10'));
+        await writeFile(join(root, 'fileB.txt'), 'built output\n', 'utf8');
+        return { result: 'ok', paths: ['fileB.txt'], message: 'publish fileB' };
+      },
+    );
+
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) throw new Error('unreachable');
+    expect(outcome.stage).toBe('push');
+
+    const log = (await git(originDir, ['rev-list', 'main'])).stdout.trim().split('\n');
+    expect(log).toEqual([concurrentSha, seedSha]);
+    // No fetch after the rejected push, and our commit still sits on the base it was made from.
+    expect((await git(checkoutDir, ['rev-parse', 'origin/main'])).stdout.trim()).toBe(seedSha);
+    expect((await git(checkoutDir, ['rev-parse', 'HEAD^'])).stdout.trim()).toBe(seedSha);
+  });
+
+  it('with noRebase, reports success when the push landed but the connection dropped', async () => {
+    const originDir = resolve(tmp, 'origin11.git');
+    const hostDir = resolve(tmp, 'host11');
+    const checkoutDir = resolve(tmp, 'checkout11');
+
+    await makeBareOrigin(originDir);
+    await cloneAndSeed(originDir, hostDir);
+
+    // Kill receive-pack once the ref is written, so the client never hears that its push landed.
+    const marker = resolve(tmp, 'killed11');
+    await writeFile(
+      join(originDir, 'hooks', 'reference-transaction'),
+      `#!/bin/sh\nif [ "$1" = committed ] && grep -q refs/heads/main; then touch '${marker}'; kill -9 $PPID; fi\n`,
+      { mode: 0o755 },
+    );
+
+    const outcome = await withPublishCheckout(
+      { hostRoot: hostDir, checkoutDir, remote: 'origin', branch: 'main', noRebase: true },
+      async (root) => {
+        await writeFile(join(root, 'fileB.txt'), 'built output\n', 'utf8');
+        return { result: 'ok', paths: ['fileB.txt'], message: 'publish fileB' };
+      },
+    );
+
+    expect(existsSync(marker)).toBe(true);
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) throw new Error('unreachable');
+    expect(outcome.sha).toBe((await git(originDir, ['rev-parse', 'main'])).stdout.trim());
   });
 
   it('returns stage "push" after 3 attempts when the remote rejects every push', async () => {

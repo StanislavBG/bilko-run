@@ -101,6 +101,16 @@ async function syncCheckout(checkoutDir, remote, branch) {
     await git(checkoutDir, ['reset', '--hard', `${remote}/${branch}`]);
     await git(checkoutDir, ['clean', '-fd']);
 }
+/** True when <remote>/<branch> is at exactly `sha`. Fetches nothing; false when the remote can't be read. */
+async function remoteTipIs(checkoutDir, remote, branch, sha) {
+    try {
+        const { stdout } = await git(checkoutDir, ['ls-remote', remote, `refs/heads/${branch}`]);
+        return stdout.split(/\s/)[0] === sha;
+    }
+    catch {
+        return false;
+    }
+}
 function lastLine(text) {
     const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
     return lines[lines.length - 1] ?? '';
@@ -156,7 +166,7 @@ export async function withPublishCheckout(opts, fn) {
     }
     let outcome;
     try {
-        outcome = await publishUnderLock(hostRoot, checkoutDir, remote, branch, fn);
+        outcome = await publishUnderLock(hostRoot, checkoutDir, remote, branch, opts.noRebase ?? false, fn);
     }
     finally {
         await releaseLock(lockDir);
@@ -172,7 +182,7 @@ export async function withPublishCheckout(opts, fn) {
     return localMain ? { ...outcome, localMain } : outcome;
 }
 /** Everything withPublishCheckout does while holding the publish lock: sync, fn, commit, push. */
-async function publishUnderLock(hostRoot, checkoutDir, remote, branch, fn) {
+async function publishUnderLock(hostRoot, checkoutDir, remote, branch, noRebase, fn) {
     try {
         await ensureCheckout(hostRoot, checkoutDir);
         await syncCheckout(checkoutDir, remote, branch);
@@ -244,12 +254,21 @@ async function publishUnderLock(hostRoot, checkoutDir, remote, branch, fn) {
             return { ok: true, result, committed: true, sha };
         }
         catch (pushErr) {
-            if (attempt === MAX_PUSH_ATTEMPTS) {
+            if (noRebase || attempt === MAX_PUSH_ATTEMPTS) {
+                // A push can land and still fail here (timeout, dropped connection). Never report that as
+                // unpublished.
+                if (sha && (await remoteTipIs(checkoutDir, remote, branch, sha))) {
+                    return { ok: true, result, committed: true, sha };
+                }
                 return { ok: false, stage: 'push', error: pushErr.message };
             }
             try {
                 await git(checkoutDir, ['fetch', remote, branch], { timeout: LONG_TIMEOUT_MS });
                 await git(checkoutDir, ['rebase', `${remote}/${branch}`]);
+                // The rebase rewrote our commit. Read its new sha before pushing, so that a failed read
+                // can never be mistaken for a rejected push.
+                const { stdout: rebasedSha } = await git(checkoutDir, ['rev-parse', 'HEAD']);
+                sha = rebasedSha.trim();
             }
             catch (rebaseErr) {
                 return { ok: false, stage: 'push', error: rebaseErr.message };

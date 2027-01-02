@@ -81,12 +81,11 @@ describe('Livescape inside the host server', () => {
 
   it('serves the embed frame sandboxed, metered per app and not as a page view', async () => {
     await dbRun('INSERT INTO bg_users (id, email) VALUES (?, ?)', 'u1', 'owner@example.com');
-    await dbRun('INSERT INTO bg_keys (api_key, user_id) VALUES (?, ?)', 'bg_test', 'u1');
     await dbRun(
       'INSERT INTO bg_animations (id, owner_id, name, type, config, code) VALUES (?, ?, ?, ?, ?, ?)',
       'a1', 'u1', 'Test', 'custom', '{}', 'var x = 1; console.log(x);',
     );
-    await dbRun('INSERT INTO bg_sites (id, user_id, domain, animation_ids) VALUES (?, ?, ?, ?)', 's1', 'u1', 'example.com', '["a1"]');
+    await dbRun('INSERT INTO bg_sites (id, user_id, domain, animation_ids, api_key) VALUES (?, ?, ?, ?, ?)', 's1', 'u1', 'example.com', '["a1"]', 'bg_test');
     await settle(50);
     await flushEgress();
     await flushPageHits();
@@ -113,6 +112,11 @@ describe('Livescape inside the host server', () => {
     expect(await dbAll('SELECT path FROM page_hits')).toEqual([{ path: '/projects/livescape/' }]);
     expect(await dbAll(`SELECT method, requests FROM api_egress_daily WHERE route = 'app-backend:livescape'`))
       .toEqual([{ method: 'GET', requests: 1 }]);
+
+    // A page that hides its address gets nothing, whatever it claims in ?domain=.
+    const hidden = await fetch(`${base}${API}/embed/frame?key=bg_test&domain=example.com`);
+    await hidden.text();
+    expect(hidden.status).toBe(403);
   });
 
   it('rate-limits per visitor, not per proxy', async () => {
@@ -184,6 +188,7 @@ describe('a broken Livescape never stops the host', () => {
     await registerLivescape(app, { retryMs: 20 });
     await app.ready();
     await vi.waitFor(async () => expect(await hasUsersTable()).toBe(true), { timeout: 2000, interval: 20 });
-    expect(batch).toHaveBeenCalledTimes(2);
+    // One failed batch, then the two a full start runs: the tables, and each website's key.
+    await vi.waitFor(() => expect(batch).toHaveBeenCalledTimes(3), { timeout: 2000, interval: 20 });
   });
 });

@@ -56,7 +56,7 @@
   "dependencies": {
     "@apple/app-store-server-library": "^2.0.0",
     "@bilkobibitkov/git-viewer": "^0.1.1",
-    "@bilkobibitkov/livescape": "0.1.0",
+    "@bilkobibitkov/livescape": "0.1.2",
     "@clerk/backend": "^3.2.3",
     "@clerk/clerk-react": "^5.61.3",
     "@fastify/compress": "^9.2.0",

@@ -16,6 +16,18 @@ import { ENGINES, checkHost, currentPin, pinEngine } from './engine-pin.js';
 import { assertCallerOwnsSlug } from './ownership.js';
 import { withPublishCheckout } from './publish-checkout.js';
 const exec = promisify(execFile);
+/** An onProgress that sends MCP progress notifications, or undefined when the client wants none. */
+export function progressForwarder({ _meta, sendNotification }) {
+    const progressToken = _meta?.progressToken;
+    if (progressToken === undefined)
+        return undefined;
+    let progress = 0;
+    return (message) => {
+        progress += 1;
+        // Not awaited, and a failure is dropped: a client that went away must not stop a publish halfway.
+        sendNotification({ method: 'notifications/progress', params: { progressToken, progress, message } }).catch(() => { });
+    };
+}
 const PIN_FILES = ['package.json', 'pnpm-lock.yaml'];
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;

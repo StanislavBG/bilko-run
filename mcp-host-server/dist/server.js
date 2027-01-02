@@ -20,6 +20,7 @@
  *   - app_team                   → owner-only list/set/remove of an app's Bilko-DB team via /api/db/<slug>/team
  *   - get_project                → returns one registry entry by slug
  *   - publish_static_project     → copies built dist/ into host's public/projects/<slug>/
+ *   - publish_engine             → owner-only version change of an app's server engine (npm pin), with live check and rollback
  *   - status                     → host git status (uncommitted files, last 5 commits)
  *   - usage_report               → per-project egress (bytes/requests), no Clerk JWT needed
  *   - errors_report              → grouped app_errors report via bilko.run admin API (BILKO_ADMIN_KEY, read-only)
@@ -65,6 +66,7 @@ import { readListingFile, assertPublishOwner, planPublishListing, registerProjec
 import { setListingMedia } from './listing-media-tool.js';
 import { setAppBackend } from './app-backend-tool.js';
 import { appTeam } from './app-team-tool.js';
+import { progressForwarder, publishEngine } from './engine-publish.js';
 import { readHostContract } from './host-contract.js';
 export { readHostContract };
 const exec = promisify(execFile);
@@ -510,6 +512,19 @@ server.registerTool('publish_static_project', {
     catch (e) {
         return err(e.message);
     }
+});
+// 5b) publish_engine ────────────────────────────────────────────────────
+server.registerTool('publish_engine', {
+    title: 'Publish an app engine version',
+    description: 'Makes bilko.run run one exact version of YOUR app\'s engine: the npm package the host installs for the slug and runs inside its own server. Publish the version to npm first. Only the repo bound to the slug (callerRepoPath must match host.localPath) may call it. It pins the version in a separate host checkout, builds, type-checks and tests the whole host there, pushes to origin/main, then waits until the live host runs the version and is healthy. Runs for about 10 minutes or more and sends progress notifications. If the live check fails it rolls back to the earlier version by itself and returns an error; the rollback restores the code, not the database. Never call it in parallel for the same slug: only one engine publish runs at a time and a second call is refused. Calling again with the same version finishes an interrupted check. A version that breaks a host test is refused with nothing pushed. Details: "Publishing an engine" in the host contract.',
+    inputSchema: {
+        slug: SlugSchema,
+        callerRepoPath: z.string().describe('Absolute path to your sibling repo root (must match the slug\'s host.localPath). Example: "/home/bilko/Projects/Outdoor-Hours".'),
+        version: z.string().min(1).describe('One exact version that is already on npm, e.g. "1.2.3". No range, no tag, no leading "v".'),
+    },
+}, async ({ slug, callerRepoPath, version }, extra) => {
+    const result = await publishEngine({ slug, callerRepoPath, version }, { hostRoot: HOST_ROOT, baseUrl: baseUrl(), projects: readLatestRegistry, onProgress: progressForwarder(extra) });
+    return result.ok ? ok(result.text) : err(result.text);
 });
 // 6) status ────────────────────────────────────────────────────────────
 server.registerTool('status', {

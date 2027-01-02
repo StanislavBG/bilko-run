@@ -26,6 +26,7 @@ This document defines the contract: what the host provides, what an app must imp
 - [Internal traffic marker](#internal-traffic-marker)
 - [Manifest contract](#manifest-contract)
 - [Publish gate](#publish-gate)
+- [Publishing an engine](#publishing-an-engine)
 - [Game services](#game-services)
 - [Realtime relay](#realtime-relay)
 - [Authoritative game rooms](#authoritative-game-rooms)
@@ -536,6 +537,12 @@ bilko-host__set_app_backend { slug, callerRepoPath, origin }       # forward /pr
 
 Registry writes (register, listing, media, backend) go through the Bilko-DB registry API and are live at once, with no commit. `publish_static_project`, and `unregister_project` with `deleteAssets`, commit and push to `origin` automatically, from a dedicated clean checkout kept in sync with `origin/main` (never your own working tree); Render redeploys in about a minute. If the push fails (conflicting concurrent publish, network error), the tool call returns an error instead of silently dropping your publish: retry it.
 
+App engine, for an app whose server code runs inside the host (see "Publishing an engine"):
+
+```
+bilko-host__publish_engine { slug, callerRepoPath, version }       # run this exact npm version on bilko.run
+```
+
 ## Removing an app
 
 Call `bilko-host__unregister_project { slug, callerRepoPath, deleteAssets: true }` (`callerRepoPath` is required and must be the repo bound to the slug). It removes the registry entry and `public/projects/<slug>/`. Removing a `react-route` app, or adding a redirect for a slug still linked from outside, is host work: ~/Projects/Bilko/docs/host-internals.md#react-route-apps.
@@ -660,6 +667,46 @@ bilko-host__publish_static_project { slug: "stack-audit", distPath: "/home/bilko
 ### Bundle size
 
 There is no per-app size budget and no file-count limit. The only size gate is a file over 100 MiB (`GITHUB_FILE_LIMIT_BYTES` in `mcp-host-server/src/gates/budget.ts`): the publish pushes the bundle to GitHub, which rejects larger files, so the `budget` gate fails with `<path> is <N> MiB; GitHub rejects files over 100 MiB, so this bundle cannot be pushed`. Otherwise it only reports the bundle's size. Card media files have their own rules, checked by the `share-assets` gate (see "Card media upload (set_listing_media)").
+
+## Publishing an engine
+
+An engine is an npm package with an app's server code that runs inside the bilko.run server. Each app below has exactly one, and the host pins it to one exact version:
+
+| Slug | npm package | Live health check |
+|---|---|---|
+| `livescape` | `@bilkobibitkov/livescape` | `/projects/livescape/api/health` answers 200 |
+| `git-viewer` | `@bilkobibitkov/git-viewer` | `/api/health` answers 200 |
+| `threewinds` | `@bilkobibitkov/threewinds-engine` | `/api/rooms/tiers?app=threewinds` answers 200, or 409 while its tables are closed |
+
+To change the version, publish it to npm, then call this from the app's own session. No Bilko session is needed:
+
+```
+bilko-host__publish_engine { slug, callerRepoPath, version }
+```
+
+**Who may call it.** Only the repo bound to the slug (`host.localPath`). Ownership is checked against the `callerRepoPath` the session passes, as for page publishing, so it stops mistakes and does not authenticate the caller (see "Trust model"). A call can change only that app's one package.
+
+**What it does.** The whole call takes about 10 minutes or more. It reports each stage as an MCP progress notification when the client asks for progress.
+
+1. **Before the push:** it checks that `version` is one exact version that exists on npm and that the live host reports its engine versions. In a separate checkout of `origin/main` it pins the version and makes sure no other direct dependency changed, then installs, builds, type-checks and tests the whole host and loads the engine. If any of this fails, nothing is pushed.
+2. **Push:** one commit, `engine: <slug> <version>`, to `main`. If `main` moved during the checks, it starts again from the new `main`, up to three attempts.
+3. **Wait:** up to 15 minutes until `engines.<slug>` in `GET /api/health` is the new version, then up to 2 minutes for three healthy answers in a row from the health check above.
+4. **Automatic rollback:** if the wait or the health check fails, it pushes a commit that puts the earlier version back, waits for that version to run, and returns an error that names the version now live. It leaves `main` alone when `main` already pins another version or, on a repeat call, when a later commit changed `package.json`. The result then says `Not rolled back`. A result that starts with `ROLLBACK FAILED` needs a Bilko session.
+
+**Interrupted call.** Call again with the same version. If `main` already pins it, there is no new commit: the call finishes the live check and, if that fails, rolls back.
+
+**One at a time.** Only one engine publish runs at a time, for all apps together. A second call is refused and names the process that holds the lock; try again when that one is done. Never call it in parallel.
+
+**What the checks do not cover:**
+
+- The Git Viewer health check proves only that the host is up, not that portfolios still build. Check a portfolio yourself after a publish.
+- A rollback restores the code, not the database. An engine's table changes must work with the previous version too: add tables or columns first, and remove old ones only in a later version.
+
+**What still needs a Bilko session:**
+
+- A version that breaks a host test. It is refused, and a Bilko session has to change the host or the test, unless you can fix the engine instead.
+- A change to `server/livescape.ts` or any other host code, such as a new environment variable, route or limit.
+- An engine for an app that is not in the table.
 
 ## Game services
 
@@ -859,7 +906,7 @@ Unlike the relay, a **missing `Origin` header is allowed in production**, becaus
 
 ### Three Winds
 
-- **Tables open.** The app id is `threewinds`. The module is the engine's own `threeWindsRoomModule`, with no host overrides, so a rule change is an engine release plus a host pin bump (~/Projects/Bilko/docs/host-internals.md#room-and-play-currency-wiring). Both room endpoints are open; they answer `409 rooms_closed` only while `ROOMS_CLOSED` includes `threewinds`.
+- **Tables open.** The app id is `threewinds`. The module is the engine's own `threeWindsRoomModule`, with no host overrides, so a rule change is an engine release plus a `publish_engine` call (see "Publishing an engine"; wiring: ~/Projects/Bilko/docs/host-internals.md#room-and-play-currency-wiring). Both room endpoints are open; they answer `409 rooms_closed` only while `ROOMS_CLOSED` includes `threewinds`.
 - **Tiers:** 3 seats each; ids, names and stakes (taels per point) are the `threewinds` tiers in `PLAY_APPS` (`shared/play-currency-catalog.ts`).
 - **Escrow.** At each hand start every human seat's maximum loss, `stake × maxLossPoints`, is escrowed (ref `room:<roomId>:hand:<n>`). A player who cannot cover it is replaced by AI. At hand end each human settles against their escrow; points × stake move through the play ledger.
 - **A disconnected player stays escrowed until the hand settles.** Leaving mid-hand does not release the escrow; the seat is autoplayed and settles like any other.

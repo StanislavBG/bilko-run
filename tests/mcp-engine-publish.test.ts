@@ -5,7 +5,10 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { publishEngine, type PublishEngineDeps } from '../mcp-host-server/src/engine-publish.js';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { progressForwarder, publishEngine, type PublishEngineDeps } from '../mcp-host-server/src/engine-publish.js';
 import type { RegistryProject } from '../mcp-host-server/src/contract/registry.js';
 
 const exec = promisify(execFile);
@@ -427,5 +430,51 @@ describe('publishEngine: repeat call for the version already on main', () => {
     expect(result.ok).toBe(false);
     expect(result.text).toMatch(/not rolled back.*bump fastify/is);
     expect((await subjects())[0]).toBe('bump fastify');
+  });
+});
+
+describe('progressForwarder', () => {
+  it('sends each message with the token and a rising progress number', () => {
+    const sent: unknown[] = [];
+    const forward = progressForwarder({
+      _meta: { progressToken: 0 },
+      sendNotification: async (notification) => void sent.push(notification),
+    });
+    forward?.('pin: one');
+    forward?.('checks: two');
+    expect(sent).toEqual([
+      { method: 'notifications/progress', params: { progressToken: 0, progress: 1, message: 'pin: one' } },
+      { method: 'notifications/progress', params: { progressToken: 0, progress: 2, message: 'checks: two' } },
+    ]);
+  });
+
+  it('does not stop the publish when every notification is rejected', async () => {
+    // An unhandled rejection here would fail the vitest run.
+    const sendNotification = vi.fn(() => Promise.reject(new Error('client is gone')));
+    const onProgress = progressForwarder({ _meta: { progressToken: 'token' }, sendNotification });
+    const result = await publish({}, { onProgress });
+    expect(result.ok).toBe(true);
+    expect(sendNotification).toHaveBeenCalled();
+  });
+
+  it.each([undefined, {}])('is undefined when the client gave no progressToken (_meta: %o)', (_meta) => {
+    const sendNotification = vi.fn(async () => {});
+    expect(progressForwarder({ _meta, sendNotification })).toBeUndefined();
+    expect(sendNotification).not.toHaveBeenCalled();
+  });
+});
+
+describe('the built MCP server', () => {
+  it('lists publish_engine with its three required inputs', async () => {
+    const server = fileURLToPath(new URL('../mcp-host-server/dist/server.js', import.meta.url));
+    const client = new Client({ name: 'engine-publish-test', version: '1.0.0' });
+    try {
+      await client.connect(new StdioClientTransport({ command: process.execPath, args: [server], stderr: 'ignore' }));
+      const { tools } = await client.listTools();
+      const tool = tools.find(({ name }) => name === 'publish_engine');
+      expect(tool?.inputSchema.required?.toSorted()).toEqual(['callerRepoPath', 'slug', 'version']);
+    } finally {
+      await client.close();
+    }
   });
 });

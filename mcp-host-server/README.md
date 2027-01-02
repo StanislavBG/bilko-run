@@ -33,6 +33,7 @@ Per the [host contract](../docs/host-contract.md), each app lives in its own rep
 | `app_team` | registry key | no (calls the host team API) | Manage your app's Bilko-DB team: `{ slug, callerRepoPath, action: 'list' \| 'set' \| 'remove', email?, role? }`. `list` calls `GET /api/db/<slug>/team` (one line per member: email and role); `set` calls `PUT /api/db/<slug>/team/members/<email>` with `{ role: 'owner' \| 'member' }`; `remove` calls `DELETE` on the same path. Only the bound repo may call it. Failures show the HTTP status and the API error code. |
 | `unregister_project` | admin + registry key | yes | Retire an app (optionally also delete `public/projects/<slug>/`). |
 | `publish_static_project` | admin key; registry key too when a listing changes | yes (copies bytes + commit + push; a changed `bilko.listing.json` is written through the registry API) | After every `vite build` in your app repo. |
+| `publish_engine` | admin key | yes (pins the version, commits and pushes; a failed live check is rolled back) | Your app's server engine has a new version on npm: `{ slug, callerRepoPath, version }`. Runs for about 10 minutes or more and sends progress notifications. One engine publish at a time. Rules: "Publishing an engine" in the [host contract](../docs/host-contract.md#publishing-an-engine). |
 | `status` | none | no | Verify a publish landed; see uncommitted state. |
 | `usage_report` | admin key | no | Per-project egress (bytes out + requests) over a trailing window. Calls `/api/admin/egress` on bilko.run with the admin key. Capacity-signal numbers measured at the origin, not Render billing figures; they under-report by up to the flush interval (60s) on every process restart. |
 | `errors_report` | admin key | no | App errors grouped by app + signature over a trailing window (`/api/admin/observability/errors`). |
@@ -47,7 +48,7 @@ Per the [host contract](../docs/host-contract.md), each app lives in its own rep
 
 The four visitor reports count real visitors by default. What the owner (`mine`), bot (`bots`) and `flows_report` telemetry `env` filters exclude, and what they miss: [Observability §11](../docs/observability.md#11-reading-your-numbers-through-the-bilko-host-mcp).
 
-Registry tools write through the Bilko-DB registry API and are live at once. `publish_static_project` commits and pushes only the bytes to `origin`, so Render auto-deploys them.
+Registry tools write through the Bilko-DB registry API and are live at once. `publish_static_project` commits and pushes only the bytes to `origin`, so Render auto-deploys them. `publish_engine` commits and pushes only `package.json` and `pnpm-lock.yaml`, from its own checkout.
 
 ## Build
 
@@ -102,7 +103,7 @@ See the [host contract](../docs/host-contract.md). `publish_static_project` need
 | `BILKO_REGISTRY_KEY` | For every tool marked "registry key" above | Registry-scope admin API key (`bka_...`), minted by the owner at https://bilko.run/admin/secrets. It can change the live registry. Wins over the key file. |
 | `BILKO_REGISTRY_KEY_FILE` | No | Key file read when `BILKO_REGISTRY_KEY` is unset. Defaults to `~/.config/bilko-host/registry-key`. Must be mode `0600` (refused otherwise). |
 | `BILKO_HOST_URL` | No | Base URL for registry and team calls. Defaults to `https://bilko.run`. |
-| `BILKO_BASE_URL` | No | Base URL for the report tools. Defaults to `https://bilko.run`. |
+| `BILKO_BASE_URL` | No | Base URL for the report tools and the live checks of `publish_engine`. Defaults to `https://bilko.run`. |
 
 **Admin key (one human step).** Signed in as admin, open https://bilko.run/admin/secrets → *Admin API keys* → create a key and copy the `bka_...` value (shown once). Then:
 

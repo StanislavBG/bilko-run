@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest
 import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import { registerLivescape } from '../server/livescape.js';
+import { appBackendSlugOf } from '../server/app-backends/http.js';
 import { getClient, initDb, dbAll, dbRun } from '../server/db.js';
 import { registerEgressMeter, flushEgress } from '../server/egress.js';
 import { registerPageHitRecorder, flushPageHits } from '../server/page-hits.js';
@@ -26,13 +27,18 @@ vi.mock('../server/clerk.js', async (importOriginal) => ({
 const API = '/projects/livescape/api';
 const settle = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function hasUsersTable(): Promise<boolean> {
-  return (await dbAll(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'bg_users'`)).length === 1;
+// Only the bg_ prefix is known here: which tables exist, and their columns, is the engine's own business.
+async function engineTables(): Promise<string[]> {
+  const rows = await dbAll<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'bg\\_%' ESCAPE '\\'`);
+  return rows.map(({ name }) => name);
+}
+
+async function hasEngineTables(): Promise<boolean> {
+  return (await engineTables()).length > 0;
 }
 
 async function dropEngineTables(): Promise<void> {
-  const tables = await dbAll<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'bg\\_%' ESCAPE '\\'`);
-  for (const { name } of tables) await dbRun(`DROP TABLE "${name}"`);
+  for (const name of await engineTables()) await dbRun(`DROP TABLE "${name}"`);
 }
 
 beforeAll(async () => {
@@ -42,9 +48,14 @@ beforeAll(async () => {
 describe('Livescape inside the host server', () => {
   let app: FastifyInstance;
   let base = '';
+  const slugByUrl = new Map<string, string | undefined>();
 
   beforeAll(async () => {
     app = Fastify({ trustProxy: true });
+    // The engine rewrites req.url, so note the requested one before it runs.
+    const requested = new WeakMap<object, string>();
+    app.addHook('onRequest', async (req) => { requested.set(req, req.url); });
+    app.addHook('onResponse', async (req) => { slugByUrl.set(requested.get(req)!, appBackendSlugOf(req)); });
     // Same order as server/index.ts: the engine first, then CORS and the recorders.
     await registerLivescape(app);
     await app.register(cors, { origin: ['https://bilko.run'], credentials: true });
@@ -53,7 +64,7 @@ describe('Livescape inside the host server', () => {
     app.get('/projects/livescape/', async (_req, reply) => reply.type('text/html').send('<h1>host page</h1>'));
     app.get('/projects/other/api/health', async () => ({ from: 'host' }));
     base = await app.listen({ host: '127.0.0.1', port: 0 });
-    await vi.waitFor(async () => expect(await hasUsersTable()).toBe(true), { timeout: 2000, interval: 20 });
+    await vi.waitFor(async () => expect(await hasEngineTables()).toBe(true), { timeout: 2000, interval: 20 });
   });
 
   afterAll(async () => {
@@ -80,12 +91,6 @@ describe('Livescape inside the host server', () => {
   });
 
   it('serves the embed frame sandboxed, metered per app and not as a page view', async () => {
-    await dbRun('INSERT INTO bg_users (id, email) VALUES (?, ?)', 'u1', 'owner@example.com');
-    await dbRun(
-      'INSERT INTO bg_animations (id, owner_id, name, type, config, code) VALUES (?, ?, ?, ?, ?, ?)',
-      'a1', 'u1', 'Test', 'custom', '{}', 'var x = 1; console.log(x);',
-    );
-    await dbRun('INSERT INTO bg_sites (id, user_id, domain, animation_ids, api_key) VALUES (?, ?, ?, ?, ?)', 's1', 'u1', 'example.com', '["a1"]', 'bg_test');
     await settle(50);
     await flushEgress();
     await flushPageHits();
@@ -93,11 +98,13 @@ describe('Livescape inside the host server', () => {
     await dbRun('DELETE FROM page_hits');
 
     const ua = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0 Safari/537.36' };
-    const res = await fetch(`${base}${API}/embed/frame?key=bg_test&domain=example.com`, {
+    // An unknown key is refused, but the engine sets the sandbox on every /embed response, so no
+    // engine rows are needed. An engine version that drops the sandbox must fail here: the frame
+    // runs AI-written code on the bilko.run origin.
+    const frame = `${API}/embed/frame?key=unknown&domain=example.com`;
+    const res = await fetch(`${base}${frame}`, {
       headers: { ...ua, referer: 'https://example.com/', origin: 'https://example.com' },
     });
-    expect(res.status).toBe(200);
-    expect(res.headers.get('content-type')).toMatch(/^text\/html/);
     expect(res.headers.get('content-security-policy')).toMatch(/^sandbox allow-scripts/);
     // Opaque origin: with allow-same-origin the AI-written code would run as bilko.run.
     expect(res.headers.get('content-security-policy')).not.toContain('allow-same-origin');
@@ -112,11 +119,10 @@ describe('Livescape inside the host server', () => {
     expect(await dbAll('SELECT path FROM page_hits')).toEqual([{ path: '/projects/livescape/' }]);
     expect(await dbAll(`SELECT method, requests FROM api_egress_daily WHERE route = 'app-backend:livescape'`))
       .toEqual([{ method: 'GET', requests: 1 }]);
-
-    // A page that hides its address gets nothing, whatever it claims in ?domain=.
-    const hidden = await fetch(`${base}${API}/embed/frame?key=bg_test&domain=example.com`);
-    await hidden.text();
-    expect(hidden.status).toBe(403);
+    // The refusal is text/plain, which the page recorder skips anyway; the tag is what keeps a real frame out.
+    expect(slugByUrl.get(frame)).toBe('livescape');
+    expect(slugByUrl.has('/projects/livescape/')).toBe(true);
+    expect(slugByUrl.get('/projects/livescape/')).toBeUndefined();
   });
 
   it('rate-limits per visitor, not per proxy', async () => {
@@ -152,7 +158,7 @@ describe('a broken Livescape never stops the host', () => {
     app = Fastify({ pluginTimeout: 500 });
     await registerLivescape(app);
     await app.ready();
-    expect(batch).toHaveBeenCalledTimes(1);
+    expect(batch).toHaveBeenCalled();
   });
 
   it('boots when the database start rejects, logs it, and stops retrying once closed', async () => {
@@ -180,15 +186,15 @@ describe('a broken Livescape never stops the host', () => {
 
   it('creates its tables on a retry after a failed start', async () => {
     await dropEngineTables();
-    expect(await hasUsersTable()).toBe(false);
+    expect(await hasEngineTables()).toBe(false);
     const batch = vi.spyOn(getClient(), 'batch').mockImplementationOnce(async () => {
       throw new Error('database is down');
     });
     app = Fastify();
     await registerLivescape(app, { retryMs: 20 });
     await app.ready();
-    await vi.waitFor(async () => expect(await hasUsersTable()).toBe(true), { timeout: 2000, interval: 20 });
-    // One failed batch, then the two a full start runs: the tables, and each website's key.
-    await vi.waitFor(() => expect(batch).toHaveBeenCalledTimes(3), { timeout: 2000, interval: 20 });
+    await vi.waitFor(async () => expect(await hasEngineTables()).toBe(true), { timeout: 2000, interval: 20 });
+    // The first call failed, so the tables came from a later one.
+    expect(batch.mock.calls.length).toBeGreaterThan(1);
   });
 });

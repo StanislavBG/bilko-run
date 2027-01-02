@@ -4,11 +4,23 @@ const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const DEFAULT_MODEL = 'gemini-flash-latest';
 const DEFAULT_TIMEOUT_MS = 30_000;
 
+/** Why a retry cannot help: the account has no credit, or Google refuses the key or model. */
+export type GeminiOutageReason = 'no_credit' | 'refused';
+
+/** Plain rate limits (429) and bad requests (400) are not outages, so they return undefined. */
+function outageReason(status: number, detail: string): GeminiOutageReason | undefined {
+  if (status === 402 || /credits?\b.{0,20}\bdepleted/i.test(detail)) return 'no_credit';
+  if (status === 401 || status === 403 || status === 404) return 'refused';
+  if (status === 400 && /API_KEY_INVALID|API key (not valid|expired|not found)/i.test(detail)) return 'refused';
+  return undefined;
+}
+
 export class GeminiError extends Error {
   constructor(
     message: string,
     public readonly status?: number,
     public readonly retriable?: boolean,
+    public readonly reason?: GeminiOutageReason,
   ) {
     super(message);
     this.name = 'GeminiError';
@@ -52,7 +64,7 @@ export interface GeminiResponse {
 
 type AttemptResult =
   | { ok: true; data: GeminiResponse }
-  | { ok: false; retriable: boolean; status?: number; err?: unknown };
+  | { ok: false; retriable: boolean; status?: number; reason?: GeminiOutageReason; err?: unknown };
 
 export async function callGemini(opts: GeminiOptions): Promise<GeminiResponse> {
   const model = opts.model ?? DEFAULT_MODEL;
@@ -101,7 +113,8 @@ export async function callGemini(opts: GeminiOptions): Promise<GeminiResponse> {
       if (!res.ok) {
         const detail = await res.text().catch(() => '');
         log(`[callGemini] API error ${res.status}: ${detail.slice(0, 200)}`);
-        return { ok: false, retriable: res.status >= 500 || res.status === 429, status: res.status };
+        const reason = outageReason(res.status, detail);
+        return { ok: false, retriable: !reason && (res.status >= 500 || res.status === 429), status: res.status, reason };
       }
 
       let data: GeminiResponse;
@@ -144,6 +157,7 @@ export async function callGemini(opts: GeminiOptions): Promise<GeminiResponse> {
       `Gemini API error (${result.status}). Please try again.`,
       result.status,
       false,
+      result.reason,
     );
   }
   throw new GeminiError('Gemini returned an invalid response.');

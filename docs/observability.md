@@ -17,6 +17,7 @@ Code of record: `server/session-identity.ts`, `server/click-beacon.ts`, `package
 - [9. Tagging taxonomy](#9-tagging-taxonomy)
 - [10. Public telemetry beacons (endpoints, limits, retention)](#10-public-telemetry-beacons-endpoints-limits-retention)
 - [11. Reading your numbers through the bilko-host MCP](#11-reading-your-numbers-through-the-bilko-host-mcp)
+- [12. When the AI tools stop working](#12-when-the-ai-tools-stop-working)
 
 ## 1. What you get for free
 
@@ -311,3 +312,14 @@ Paths that are not pages answer `404` with the site shell instead of a `200` SPA
 
 
 `sessions_report` never returns an email. Its fields are allowlisted, event `props` lose every email-named key at any depth, and an email address inside any string becomes `[email]`.
+
+## 12. When the AI tools stop working
+
+The host's AI tools call Gemini with `GEMINI_API_KEY`. Code: `server/services/ai-health.ts`.
+
+- **Report:** every failed Gemini call is an `app_errors` row under the app `ai-tools`, so `errors_report` lists it. The name is `gemini.no_credit`, `gemini.refused` (key or model refused, or no key set), `gemini.<status>` or `gemini.no_response`. The context holds the tool and status, never what the visitor typed.
+- **Alert:** `no_credit` and `refused` open one `ai_tools_down` alert, shown on `/admin/cost`. It stays open until a Gemini call succeeds, so repeated failures add no alerts.
+- **Notification:** production sends no mail. `scripts/ai-alert-notify.ts` runs every 15 minutes on the owner's computer (`bilko-ai-alert.timer`, a systemd user timer) and shows one desktop notification per alert. It needs `~/.config/bilko-host/admin-key`.
+- **Visitors** get a 503 saying the tool is temporarily unavailable. Credits are refunded and no free use is counted. Nothing pauses the tools, so they work again on the first request after the credit or key is repaired.
+
+Detection is passive: an outage is noticed when someone uses a tool. Livescape uses its own key and engine and is not covered.

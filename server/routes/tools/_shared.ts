@@ -8,6 +8,7 @@ import { getTokenBalance, grantFreeTokens, hasTokenAccount } from '../../service
 import { getWalletCents } from '../../services/wallet.js';
 import { parseJsonResponse } from '../../utils.js';
 import { verifyAgentApiKey } from '../../services/agent-api-keys.js';
+import { AI_UNAVAILABLE_MESSAGE, isAiOutage, reportAiFailure } from '../../services/ai-health.js';
 
 // ── Tier limits ──────────────────────────────────────
 export const FREE_TIER_LIMIT = 3;
@@ -286,9 +287,17 @@ export async function askGeminiJson<T = any>(
   }
 }
 
-/** Logs the real error server-side and replies a generic 500 — never leaks err.message. */
-export function toolErrorReply(reply: FastifyReply, err: unknown, label: string): { error: string } {
+/**
+ * Logs the real error server-side and never leaks err.message. An AI outage replies 503 and says
+ * nothing was charged, so paid routes must refund before calling this; anything else is a generic 500.
+ */
+export async function toolErrorReply(reply: FastifyReply, err: unknown, label: string): Promise<{ error: string }> {
   console.error(label, err);
+  await reportAiFailure(err, label, reply.request.url);
+  if (isAiOutage(err)) {
+    reply.status(503);
+    return { error: AI_UNAVAILABLE_MESSAGE };
+  }
   reply.status(500);
   return { error: `${label} failed. Please try again.` };
 }

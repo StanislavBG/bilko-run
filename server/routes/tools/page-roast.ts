@@ -6,6 +6,7 @@ import { creditGate, toolErrorReply, enforceCallLimits, isAdminEmail } from './_
 import { getActiveSubscriptionLive } from '../../services/stripe.js';
 import { grantFreeTokens, hasTokenAccount } from '../../services/tokens.js';
 import { roastPage } from '../../services/page-roast-engine.js';
+import { AI_UNAVAILABLE_MESSAGE, isAiOutage, reportAiFailure, reportAiSuccess } from '../../services/ai-health.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { offerById } from '../../../shared/agent-offers.js';
@@ -71,6 +72,7 @@ export function registerPageRoastMcpTool(
 
       try {
         const result = await roastPage({ url: rawUrl, apiKey: process.env.GEMINI_API_KEY!, mode: 'score' });
+        await reportAiSuccess();
         const parsed = result.scores!;
         try {
           const parsedUrl = new URL(rawUrl.startsWith('http') ? rawUrl : `https://${rawUrl}`);
@@ -85,6 +87,8 @@ export function registerPageRoastMcpTool(
         if (!isPro) await refundTokens(email, 1, 'page_roast_mcp_refund').catch((e) => console.error('refund_failed', e));
         if (err?.code === 'SSRF') return mcpError('Invalid URL.');
         console.error('page_roast_mcp', err);
+        await reportAiFailure(err, 'page_roast_mcp');
+        if (isAiOutage(err)) return mcpError(AI_UNAVAILABLE_MESSAGE);
         return mcpError('page_roast failed. Please try again.');
       }
     },
@@ -155,6 +159,7 @@ export function registerPageRoastRoutes(app: FastifyInstance): void {
         mode: 'score',
       });
 
+      await reportAiSuccess();
       const parsed = result.scores!;
 
       try {
@@ -202,6 +207,7 @@ export function registerPageRoastRoutes(app: FastifyInstance): void {
         compareWith: rawUrlB,
       });
 
+      await reportAiSuccess();
       return { score_a: result.scoreA, score_b: result.scoreB, comparison: result.comparison, usage: { balance, gated: false } };
     } catch (err: any) {
       if (!isPro) await refundTokens(email, 2, 'page_roast_compare_refund').catch((e) => console.error('refund_failed', e));

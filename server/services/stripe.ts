@@ -103,15 +103,19 @@ export async function hasActiveSubscription(email: string): Promise<boolean> {
 export const GIT_VIEWER_TIER = 'git_viewer';
 
 // Map Stripe price IDs to plan tiers. Any git_viewer price (env override,
-// default, or a legacy id such as the retired $5/mo price) maps to git_viewer:
-// an unmatched price falls through to 'pro', which would unlock every AI tool.
-export function priceToPlanTier(priceId: string): string {
+// default, or a legacy id such as the retired $5/mo price) maps to git_viewer.
+// Other products sell subscriptions from the same Stripe account, so a price
+// bilko.run does not know returns null: never saved as a plan, never Pro.
+export function priceToPlanTier(priceId: string | undefined): string | null {
+  if (!priceId) return null;
   if (entryForPriceId(priceId, process.env)?.priceType === 'git_viewer') return GIT_VIEWER_TIER;
+  const pro = process.env.STRIPE_PRICE_CONTENTGRADE_PRO;
   const proBiz = process.env.STRIPE_PRICE_CONTENTGRADE_BUSINESS;
   const proTeam = process.env.STRIPE_PRICE_CONTENTGRADE_TEAM;
+  if (pro && priceId === pro) return 'pro';
   if (proBiz && priceId === proBiz) return 'business';
   if (proTeam && priceId === proTeam) return 'team';
-  return 'pro';
+  return null;
 }
 
 // ── One-time purchases ───────────────────────────────────────────────────────
@@ -220,8 +224,9 @@ export async function getActiveSubscriptionLive(email: string): Promise<SubStatu
     let tier = 'free';
     let gitViewer = false;
     for (const sub of subscriptions.data) {
-      const priceId = sub.items?.data[0]?.price?.id ?? '';
+      const priceId = sub.items?.data[0]?.price?.id;
       const subTier = priceToPlanTier(priceId);
+      if (!subTier) continue; // another product's subscription
       if (subTier === GIT_VIEWER_TIER) gitViewer = true;
       else if (!isPro) { isPro = true; tier = subTier; }
       // UPSERT on stripe_subscription_id: backfills rows a missed webhook never wrote.

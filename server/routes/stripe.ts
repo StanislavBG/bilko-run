@@ -280,14 +280,30 @@ export function registerStripeRoutes(app: FastifyInstance): void {
           console.error('[stripe_webhook] checkout.session.completed missing customer email — session:', data.id);
         }
 
-        if (email && stripeCustomerId) {
-          await upsertCustomer(email, stripeCustomerId);
-        }
-
         // Web products (paid downloads) are dispatched first and never fall through
         // to the generic branches below, which would book them as 'unattributed'.
         const wpSlug = typeof data.metadata?.web_product === 'string' ? data.metadata.web_product : '';
         const webProduct = wpSlug ? webProductBySlug(wpSlug, WEB_PRODUCTS) : undefined;
+
+        // This endpoint receives checkouts for the whole Stripe account. A subscription on a
+        // price bilko.run does not know belongs to another product: ignore it before anything is
+        // written, including the email -> customer mapping, which would otherwise point a Git
+        // Viewer subscriber at the other product's customer. A failed lookup throws to the outer
+        // catch -> 500 -> Stripe retries.
+        let planTier: string | null = null;
+        if (data.mode === 'subscription' && !webProduct) {
+          const lineItems = await stripe.checkout.sessions.listLineItems(data.id, { limit: 1 });
+          const priceId = lineItems.data[0]?.price?.id;
+          planTier = priceToPlanTier(priceId);
+          if (!planTier) {
+            console.log(`[stripe_webhook] ignoring subscription session ${data.id}: price ${priceId ?? 'missing'} is not a bilko.run plan`);
+            return { received: true };
+          }
+        }
+
+        if (email && stripeCustomerId) {
+          await upsertCustomer(email, stripeCustomerId);
+        }
 
         // Play-currency packs (taels) credit the play ledger only, never the Bilko Credits
         // wallet, and never fall through to the generic branches. No sales-gate check here:
@@ -391,14 +407,7 @@ export function registerStripeRoutes(app: FastifyInstance): void {
             }
             if (data.recovered_from) await recordCheckoutOutcome('checkout_recovered', webProduct.slug, data);
           }
-        } else if (data.mode === 'subscription' && email && stripeCustomerId) {
-          let planTier = 'pro';
-          try {
-            const stripe = getStripe()!;
-            const lineItems = await stripe.checkout.sessions.listLineItems(data.id, { limit: 1 });
-            const priceId = lineItems.data[0]?.price?.id;
-            if (priceId) planTier = priceToPlanTier(priceId);
-          } catch { /* default to pro */ }
+        } else if (planTier && email && stripeCustomerId) {
           await saveSubscription({
             email,
             stripe_customer_id: stripeCustomerId,

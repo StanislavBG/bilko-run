@@ -12,8 +12,11 @@ vi.mock('stripe', () => ({
 
 process.env.STRIPE_SECRET_KEY = 'sk_test_x';
 process.env.STRIPE_PRICE_GITVIEWER = 'price_gv';
+process.env.STRIPE_PRICE_CONTENTGRADE_PRO = 'price_pro';
+process.env.STRIPE_PRICE_CONTENTGRADE_BUSINESS = 'price_biz';
+process.env.STRIPE_PRICE_CONTENTGRADE_TEAM = 'price_team';
 
-const { initDb, dbRun } = await import('../server/db.js');
+const { initDb, dbRun, dbAll } = await import('../server/db.js');
 const { getActiveSubscriptionLive, getSubscriptionTier, upsertCustomer, priceToPlanTier } =
   await import('../server/services/stripe.js');
 
@@ -44,14 +47,13 @@ describe('git_viewer subscription entitlement', () => {
         expect(priceToPlanTier(price)).toBe('git_viewer');
         expect(entryForPriceId(price, {})?.productKey).toBe('git_viewer');
       }
-      expect(priceToPlanTier('price_other')).toBe('pro');
+      expect(priceToPlanTier('price_other')).toBeNull();
     } finally {
       process.env.STRIPE_PRICE_GITVIEWER = saved;
     }
   });
 
   it('with STRIPE_PRICE_GITVIEWER set elsewhere, the yearly default and retired monthly price still map to git_viewer', () => {
-    // An unmatched price falls through to 'pro', which would unlock every AI tool.
     expect(priceToPlanTier(YEARLY)).toBe('git_viewer');
     expect(priceToPlanTier(MONTHLY_LEGACY)).toBe('git_viewer');
     expect(entryForPriceId(MONTHLY_LEGACY, { STRIPE_PRICE_GITVIEWER: 'price_gv' })?.productKey).toBe('git_viewer');
@@ -78,5 +80,20 @@ describe('git_viewer subscription entitlement', () => {
     await upsertCustomer('both@x.com', 'cus_both');
     subsList.mockResolvedValue({ data: [sub('sub_gv2', 'price_gv'), sub('sub_pro', 'price_pro')] });
     expect(await getActiveSubscriptionLive('both@x.com')).toEqual({ isPro: true, tier: 'pro', gitViewer: true });
+  });
+
+  it.each([['price_pro', 'pro'], ['price_biz', 'business'], ['price_team', 'team']])(
+    'ContentGrade price %s still reads as %s', async (price, tier) => {
+      await upsertCustomer(`${tier}@x.com`, `cus_${tier}`);
+      subsList.mockResolvedValue({ data: [sub(`sub_${tier}`, price)] });
+      expect(await getActiveSubscriptionLive(`${tier}@x.com`)).toEqual({ isPro: true, tier, gitViewer: false });
+      expect(await getSubscriptionTier(`${tier}@x.com`)).toBe(tier);
+    });
+
+  it("another product's subscription is neither Pro nor saved", async () => {
+    await upsertCustomer('other@x.com', 'cus_other');
+    subsList.mockResolvedValue({ data: [sub('sub_other', 'price_other_product')] });
+    expect(await getActiveSubscriptionLive('other@x.com')).toEqual({ isPro: false, tier: 'free', gitViewer: false });
+    expect(await dbAll('SELECT id FROM stripe_subscriptions')).toHaveLength(0);
   });
 });

@@ -244,6 +244,36 @@ describe('publishEngine: publish', () => {
     expect(await subjects()).toEqual(['seed']);
   });
 
+  it.each<[string, (root: string) => Promise<unknown>, RegExp]>([
+    [
+      'edits another dependency in package.json',
+      (root) => writeFile(join(root, 'package.json'), packageJson(NEW, '6.6.6'), 'utf8'),
+      /during the checks: package\.json was edited$/,
+    ],
+    [
+      'edits pnpm-lock.yaml',
+      (root) => writeFile(join(root, 'pnpm-lock.yaml'), `${lockfile(NEW)}# edited\n`, 'utf8'),
+      /during the checks: pnpm-lock\.yaml was edited$/,
+    ],
+    [
+      'deletes pnpm-lock.yaml',
+      (root) => rm(join(root, 'pnpm-lock.yaml')),
+      /during the checks: pnpm-lock\.yaml can no longer be read \(ENOENT/,
+    ],
+    [
+      'makes a commit',
+      (root) => git(root, 'commit', '-q', '--allow-empty', '-m', 'sneaky'),
+      /during the checks: HEAD moved from [0-9a-f]{40} to [0-9a-f]{40}$/,
+    ],
+  ])('pushes nothing when a check %s', async (_name, check, message) => {
+    const before = await originGit('rev-parse', 'main');
+    const result = await publish({}, { check: async (root) => void (await check(root)) });
+    expect(result.ok).toBe(false);
+    expect(result.text).toMatch(/^checks failed; nothing was pushed\./);
+    expect(result.text).toMatch(message);
+    expect(await originGit('rev-parse', 'main')).toBe(before);
+  });
+
   it('pins and checks again when main moved once', async () => {
     let checks = 0;
     const seen: boolean[] = [];

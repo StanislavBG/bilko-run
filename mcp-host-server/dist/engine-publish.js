@@ -8,7 +8,7 @@
  * stdout is the MCP transport.
  */
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -200,6 +200,29 @@ const engineSubject = (slug, version) => `engine: ${slug} ${version}`;
 function localMainNote(localMain) {
     return localMain && !localMain.synced ? [`note: the host's local main was not caught up: ${localMain.detail}`] : [];
 }
+/**
+ * What the checks changed in the checkout, as readable lines; empty when nothing did. They run the
+ * engine's own code, which must not get anything but its own pin onto main.
+ *
+ * Limit: this catches edits to the two pin files and new commits. It is not a sandbox: git hooks
+ * or processes left behind by a check are not covered.
+ */
+async function changesSincePin(root, pinTexts, base) {
+    const changes = [];
+    for (const [i, file] of PIN_FILES.entries()) {
+        try {
+            if ((await readFile(join(root, file), 'utf8')) !== pinTexts[i])
+                changes.push(`${file} was edited`);
+        }
+        catch (e) {
+            changes.push(`${file} can no longer be read (${errorText(e)})`);
+        }
+    }
+    const head = await git(root, 'rev-parse', 'HEAD');
+    if (head !== base)
+        changes.push(`HEAD moved from ${base} to ${head}`);
+    return changes;
+}
 /** Pins, checks and pushes. Starts over from the new main when main moved during the checks. */
 async function pinCheckPush(ctx) {
     const { slug, version, checkoutDir } = ctx;
@@ -216,9 +239,13 @@ async function pinCheckPush(ctx) {
             const message = engineSubject(slug, version);
             if (!pinned.changed)
                 return { result: undefined, paths: [], message };
+            const pinTexts = await Promise.all(PIN_FILES.map((file) => readFile(join(root, file), 'utf8')));
             step = 'checks';
             ctx.stage('checks', `building and testing the host with ${slug} ${version}`);
             await ctx.check(root, slug);
+            const changes = await changesSincePin(root, pinTexts, base);
+            if (changes.length > 0)
+                throw new Error(`changed during the checks: ${changes.join('; ')}`);
             step = 'push';
             ctx.stage('push', `pushing ${message}`);
             return { result: undefined, paths: PIN_FILES, message };

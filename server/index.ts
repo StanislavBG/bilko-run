@@ -53,6 +53,7 @@ import { handleUpgrade as smRelayHandleUpgrade } from './sm-relay/router.js';
 import { createLiveAppBackends } from './app-backends/live.js';
 import { registerAppBackendRoutes } from './app-backends/http.js';
 import { createAppBackendUpgrade } from './app-backends/socket.js';
+import { engineVersions } from './engine-versions.js';
 import { registerRealtimeRoutes } from './routes/realtime.js';
 import { registerRoomRoutes, suspendRoomTables } from './routes/rooms.js';
 import { handleUpgrade as realtimeHandleUpgrade } from './realtime/relay.js';
@@ -320,6 +321,8 @@ app.get('/api/health', async () => ({
   forum: getForumSeedHealth(),
   // Slug -> source of the current map; origins stay out of the public health response.
   appBackends: appBackends.sources(),
+  // Slug -> installed engine package version, read once per process.
+  engines: engineVersions(),
 }));
 
 // In production, serve the Vite build
